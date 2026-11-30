@@ -1,5 +1,7 @@
 # Tin Home: Living bento
 
+Status: S1 and S2 built (#83, #86). approved 2026-11-30 (owner: 'make sure all the specs would be implemented'), queued on the board as b-39a7582d (S3), b-985217b8 (S4), b-4b3ba7ca (S5), b-7c0b9069 (S6).
+
 2026-11-15 · spec, written before any code · inputs: the style board `docs/design/board-2026-11/` (Yehor picked **b5** in round 2),
 `DESIGN.md` (tokens), `docs/specs/2026-11-03-home-layout.md` (the current card stack). Revised the same day after a design review
 (blockers: lead contradictions, fit, packing holes, the tile mapping, and Leave-now edge cases).

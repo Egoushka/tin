@@ -1,6 +1,6 @@
 # Spec: phone MCP endpoint, system tools and approval gating (part 3, first slice)
 
-Date: 2026-11-01. Status: scope from the phone-layer proposal
+Date: 2026-11-01. Status: scope from the phone-layer proposal approved 2026-11-30 (owner: 'make sure all the specs would be implemented'), queued on the board as b-d7d39238 (device checks D1-D6).
 (`~/Projects/context/ai-setup/drafts/2026-11-01-phone-layer-proposal.md`, part 3 and the tier-1 broker section).
 
 ## Goal
