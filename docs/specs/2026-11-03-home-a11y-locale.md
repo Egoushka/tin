@@ -1,5 +1,7 @@
 # Home accessibility and locale audit
 
+Status: approved 2026-11-30 (owner: 'make sure all the specs would be implemented'), queued on the board as b-e4d7303d (TalkBack and A6 on the device).
+
 Against main. It audits the Night glass Home as it was on main after #27 (polish), #26 (weather) and #28 (search results); #25 (voice engine) and #29 (the HomeFrame restructure) landed while the audit ran, and this branch merges them (see "Merge with #29"). Scope: `android/home`. Four audits: TalkBack, font scale, contrast, Ukrainian. Each gap has an ID, a check, and a status.
 
 ## What is audited

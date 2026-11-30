@@ -1,6 +1,6 @@
 # Spec: Tin Home, polish pass (fidelity and motion)
 
-Date: 2026-11-02, filed as 2026-11-03 for the wave plan. Status: audit done, G1-G11 and G13 fixed, G12 deferred. Slice: the visual layer of
+Date: 2026-11-02, filed as 2026-11-03 for the wave plan. Status: audit done, G1-G11 and G13 fixed, G12 deferred; the deferred list is superseded by 2026-11-15-home-living-bento.md. Slice: the visual layer of
 `ui/Cards.kt`, `layer/` and `theme/`. Design source: `docs/design/night-glass/` (`bundle.css` Night glass block,
 `cards/Light.md`, `cards/System.md`, `cards/Controls.md`, `HomeNightGlass.png`).
 

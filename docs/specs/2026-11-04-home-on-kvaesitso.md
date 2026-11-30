@@ -1,5 +1,7 @@
 # Tin Home on Kvaesitso's engine
 
+Status: slice 0 built (#43, #44). approved 2026-11-30 (owner: 'make sure all the specs would be implemented'), queued on the board as b-f1581d37 (slice 0 residue), b-8073e45b (slice 1), b-37c61efc (slice 2 remainder M6.5, M6.6), b-21c21651 (slice 3). Slice 2's main page and look (M2, M6.1 to M6.4) are superseded by 2026-11-15-home-living-bento.md.
+
 2026-11-04 · spec, written before any code · inputs: `docs/proposals/2026-11-04-home-direction.md`,
 `docs/proposals/2026-11-04-home-harvest-map.md`, `docs/results/home-baseline-feedback-2026-11-03.md` (F1–F19).
 

@@ -1,6 +1,6 @@
 # Spec: Home voice on tin's on-device speech (Home slice 7)
 
-Date: 2026-11-02. Status: proposal. Builds on Home slice 6 (#19, voice states with a scripted debug engine) and the
+Date: 2026-11-02. Status: proposal. approved 2026-11-30 (owner: 'make sure all the specs would be implemented'), queued on the board as b-49ef07c7 (V6-V9). Builds on Home slice 6 (#19, voice states with a scripted debug engine) and the
 speech module (#6, Parakeet v3 int8 through sherpa-onnx in tin's `SpeechService`).
 
 ## Goal
