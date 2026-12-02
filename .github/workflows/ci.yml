@@ -8,6 +8,11 @@ on:
 permissions:
   contents: read
 
+# A main run builds and publishes the release: never cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 # GitHub-hosted by default; set the repo variable CI_RUNS_ON=self-hosted to use the box's runner (it needs rustup).
 jobs:
   core:
