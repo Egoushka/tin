@@ -111,7 +111,7 @@ dependencies {
     ).forEach { implementation("de.mm20.launcher2:$it") }
     implementation("io.insert-koin:koin-android:4.2.2")
     // The engine's app list is an ImmutableList, which its modules keep to themselves.
-    implementation("org.jetbrains.kotlinx:kotlinx-collections-immutable:0.5.1")
+    implementation("org.jetbrains.kotlinx:kotlinx-collections-immutable:0.5.2")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20250517") // android.jar's org.json is a stub that returns defaults in unit tests
