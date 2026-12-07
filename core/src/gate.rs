@@ -2,7 +2,7 @@
 //! (`PUT /items/{id}`); the server signs the decision and POSTs it back to `/approvals/decision`, and the call runs only
 //! after a valid `run`. A ticket runs at most once; one nobody decides is withdrawn when its time is up.
 
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
