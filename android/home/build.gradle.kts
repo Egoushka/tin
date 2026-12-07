@@ -115,7 +115,7 @@ dependencies {
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20250517") // android.jar's org.json is a stub that returns defaults in unit tests
-    testImplementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0")
+    testImplementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
     testImplementation("org.robolectric:robolectric:4.17")
     testImplementation("androidx.compose.ui:ui-test-junit4")
     // Page 0 screenshots against goldens in src/test/screenshots (HomeShotsTest); `:home:verifyRoborazziDebug` compares them.
