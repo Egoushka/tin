@@ -4,9 +4,6 @@ updates:
     directory: "/"
     schedule:
       interval: weekly
-    cooldown:
-      default-days: 6
-      semver-major-days: 10
     groups:
       all:
         patterns: ["*"]
@@ -14,8 +11,16 @@ updates:
     directory: "/"
     schedule:
       interval: weekly
-    cooldown:
-      default-days: 6
     groups:
       all:
         patterns: ["*"]
+  - package-ecosystem: gradle
+    directory: /android
+    schedule: { interval: weekly }
+    cooldown: { default-days: 6 }
+    commit-message: { prefix: build }
+  - package-ecosystem: npm
+    directory: /android/kvaesitso/docs
+    schedule: { interval: weekly }
+    cooldown: { default-days: 6 }
+    commit-message: { prefix: build }
