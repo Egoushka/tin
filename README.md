@@ -28,7 +28,7 @@ computer to call those same typed functions on my own phone, with a hard rule th
   <img alt="Terminal recording: tin list and the money-rule tests: recorded from a clone on Linux" src=".github/readme/demo-light.svg">
 </picture>
 
-<sub>One real run from a clone of this repo on Linux, recorded by the commands in <a href="https://github.com/Egoushka/tin/blob/main/.github/readme.toml">.github/readme.toml</a>: the policy's verdict on the Mac system tools (a Mac also lists every installed App Intent; Linux has none), then the tests that show a money function never reaches the backend. A phone is not needed for either.</sub>
+<sub>One real run from a clone of this repo on Linux, recorded by the commands in <a href="https://github.com/Egoushka/tin/blob/main/.github/readme/readme.toml">.github/readme/readme.toml</a>: the policy's verdict on the Mac system tools (a Mac also lists every installed App Intent; Linux has none), then the tests that show a money function never reaches the backend. A phone is not needed for either.</sub>
 
 ## Quickstart
 

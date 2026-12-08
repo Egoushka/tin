@@ -15,4 +15,4 @@ test policy_money_never_reaches_backend ... ok
 test policy_money_rule_covers_every_mono_function ... ok
 test policy_state_change_without_approvals_server_is_refused ... ok
 
-test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 15 filtered out; finished in 0.17s
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 15 filtered out; finished in 0.59s
