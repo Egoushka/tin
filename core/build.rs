@@ -4,10 +4,10 @@ use std::process::Command;
 
 fn main() {
     println!("cargo:rerun-if-env-changed=TIN_COMMIT");
-    if let Ok(out) = Command::new("git").args(["rev-parse", "--git-path", "HEAD"]).output() {
-        if out.status.success() {
-            println!("cargo:rerun-if-changed={}", String::from_utf8_lossy(&out.stdout).trim());
-        }
+    if let Ok(out) = Command::new("git").args(["rev-parse", "--git-path", "HEAD"]).output()
+        && out.status.success()
+    {
+        println!("cargo:rerun-if-changed={}", String::from_utf8_lossy(&out.stdout).trim());
     }
     let commit = std::env::var("TIN_COMMIT")
         .ok()
