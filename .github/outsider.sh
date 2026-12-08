@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Clean-install check: acts as a stranger on a bare machine. Fresh HOME, an empty working directory, a bare PATH, nothing
 # from this checkout. Takes the latest published release, checks that it carries the phone app (the APK), builds the
-# `tin` command line from that release's tag the way the README says (releases publish no desktop binary, so cargo is
-# the one install path), runs it once and runs `tin doctor`. Exit 0 only when every step worked.
+# `tin` command line from that release's tag the way the README says (releases publish no desktop binary, so Rust is
+# the one install path; it is installed with rustup into the fresh HOME), runs it once and runs
+# `tin doctor`. Exit 0 only when every step worked.
 # No published release is a failure, not a skip. Optional: GH_TOKEN raises the GitHub API rate limit.
 set -euo pipefail
 
@@ -10,23 +11,18 @@ REPO=Egoushka/tin
 
 fail() { echo "OUTSIDER-FAIL: $*" >&2; exit 1; }
 
-# The Rust toolchain is the one prerequisite the README names. Find it before the PATH is cut down, keep its homes.
-cargo_path=$(command -v cargo || true)
-[ -n "$cargo_path" ] || fail "cargo is required: the README builds tin from source and the releases publish no desktop binary"
-export RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}" CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}"
-cargo_dir=$(dirname "$cargo_path")
-
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 export HOME="$work/home"
 mkdir -p "$HOME" "$work/empty"
 cd "$work/empty"
-export PATH="$cargo_dir:/usr/local/bin:/usr/bin:/bin"
-unset XDG_CONFIG_HOME XDG_DATA_HOME XDG_CACHE_HOME
+export PATH=/usr/local/bin:/usr/bin:/bin
+unset XDG_CONFIG_HOME XDG_DATA_HOME XDG_CACHE_HOME RUSTUP_HOME CARGO_HOME
 export CARGO_TARGET_DIR="$work/target"
 
 command -v curl >/dev/null || fail "curl is required on the machine"
 command -v git >/dev/null || fail "git is required on the machine"
+command -v cc >/dev/null || fail "a C compiler (cc) is required to build tin: the README builds from source and the releases publish no desktop binary"
 
 auth=()
 [ -z "${GH_TOKEN:-}" ] || auth=(-H "Authorization: Bearer $GH_TOKEN")
@@ -45,6 +41,12 @@ tag=$(sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' "$work/latest.json" | head -n
 [ -n "$tag" ] || fail "the latest release has no tag_name"
 echo "latest: $tag"
 grep -q '"name": *"[^"]*\.apk"' "$work/latest.json" || fail "release $tag carries no .apk asset: the phone app is not published"
+
+echo "== Rust toolchain (the one prerequisite the README names), installed the way rustup.rs says"
+curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --no-modify-path >/dev/null \
+  || fail "the rustup installer failed"
+export PATH="$HOME/.cargo/bin:$PATH"
+cargo --version
 
 echo "== build the tin command line from $tag"
 cargo install --locked --git "https://github.com/$REPO" --tag "$tag" --root "$work/install" tin-core
