@@ -1,32 +1,20 @@
 <!-- readme:header:start -->
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/readme/banner-dark.svg">
+  <img alt="tin: Lets AI agents use an Android phone or a Mac through MCP: apps' AppFunctions and App Intents and the device's own state become typed tools, nothing changes without a tap in the approvals app, and payments never run." src=".github/readme/banner-light.svg" width="100%">
+</picture>
+
 <p>
-  <img alt="status: Active" src="https://img.shields.io/badge/status-Active-2ea44f">
-  <img alt="last commit" src="https://img.shields.io/github/last-commit/Egoushka/tin?label=last%20change">
+  <a href="https://github.com/Egoushka/tin/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Egoushka/tin/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="LICENSE"><img alt="Licence: MIT" src="https://img.shields.io/badge/licence-MIT-5f5a51"></a>
 </p>
 <!-- readme:header:end -->
 
-# tin
-
-> Lets AI agents use an Android phone or a Mac through MCP: every app's AppFunctions or App Intents and the device's own state (notifications, screen text, memory, stale processes) become typed tools, nothing changes without a tap in the approvals app, and payments never run.
+Lets AI agents use an Android phone or a Mac through MCP: apps' AppFunctions and App Intents and the device's own state become typed tools, nothing changes without a tap in the approvals app, and payments never run.
 
 <!-- readme:status:start -->
 **Active**. I work on it this month.
 <!-- readme:status:end -->
-
-```mermaid
-flowchart LR
-    agent["MCP client on the computer"] -- "HTTP over adb forward" --> tin
-    tin -- "held call (PUT item)" --> approvals["approvals server"]
-    approvals -- "signed decision" --> tin
-    subgraph phone["Android 16+ phone"]
-        shizuku["Shizuku"] -- "starts as shell user" --> host["tin app's service"]
-        host -- "runs, restarts" --> tin["tin (Rust)"]
-        tin -- "policy.toml" --> policy{"allowed? moves money?"}
-        policy -- "yes / no" --> cmd["cmd app_function"]
-        cmd --> apps["apps' AppFunctions<br/>(Settings, alarms, …)"]
-        policy -- "yes / no" --> shell["dumpsys, uiautomator, input"]
-    end
-```
 
 ## Why
 
@@ -34,6 +22,77 @@ Android 16 added AppFunctions: apps publish typed functions ("create an alarm at
 the system can call without touching the screen. Only the system's own assistant gets to call them. Agents that drive
 a phone today tap pixels from screenshots, which is slow and breaks on every redesign. I wanted an agent on my
 computer to call those same typed functions on my own phone, with a hard rule that nothing touching money ever runs.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/readme/demo-dark.svg">
+  <img alt="Terminal recording: tin list and the money-rule tests: recorded from a clone on Linux" src=".github/readme/demo-light.svg">
+</picture>
+
+<sub>One real run from a clone of this repo on Linux, recorded by the commands in <a href="https://github.com/Egoushka/tin/blob/main/.github/readme/readme.toml">.github/readme/readme.toml</a>: the policy's verdict on the Mac system tools (a Mac also lists every installed App Intent; Linux has none), then the tests that show a money function never reaches the backend. A phone is not needed for either.</sub>
+
+## Quickstart
+
+This builds tin from source and shows what its policy decides, then runs the tests that hold the money rule. It needs
+Rust and git, no phone and no account; CI runs these four commands in a clean container.
+
+```sh
+git clone --depth 1 https://github.com/Egoushka/tin && cd tin
+cargo build
+./target/debug/tin list --all --platform macos --policy examples/macos-policy.toml
+cargo test --test bridge policy_
+```
+
+### On an Android phone
+
+These steps need a phone, so CI does not run them.
+
+You need an Android 16+ phone with USB debugging on, a Mac or Linux machine with `adb`, Rust, the Android NDK and JDK
+17+, and [Shizuku](https://github.com/RikkaApps/Shizuku/releases) installed on the phone.
+
+```text
+rustup target add aarch64-linux-android
+./scripts/build.sh                                   # Rust core → libtin.so → debug APK
+adb install android/app/build/outputs/apk/debug/app-debug.apk
+adb shell "$(adb shell pm path moe.shizuku.privileged.api | sed 's/package://; s/base.apk//')lib/arm64/libshizuku.so"
+adb shell mkdir -p /data/local/tmp/tin
+adb push examples/demo-policy.toml /data/local/tmp/tin/policy.toml
+adb shell am start -n io.github.egoushka.tin/.MainActivity   # tap "Allow" in Shizuku's dialog
+adb forward tcp:7381 localabstract:tin
+```
+
+To skip the build, install `tin-<version>.apk` from the [latest release](https://github.com/Egoushka/tin/releases/latest)
+(or follow it with Obtainium, APK filter `tin-.*\.apk`; see [docs/home-updates.md](docs/home-updates.md)). It is signed
+with the same key as Home, which Home's voice binding needs. A debug build from here has another signer: uninstall one before installing the other.
+
+Then point an MCP client at `http://127.0.0.1:7381/mcp` (`POST` with `Content-Type: application/json`; a request whose `Origin` or `Host` is not loopback is refused, so a web page cannot drive it), or run the acceptance script, which lists the tools and
+sets one alarm (keep the phone unlocked; Android refuses device-state functions while locked):
+
+```text
+uv run scripts/accept.py --policy demo --alarm 13:37
+```
+
+Without the app, `adb shell /data/local/tmp/tin/bin/tin serve --stdio` speaks MCP over stdin and stdout, and
+`tin list --all` shows every function and what the policy decides for it.
+
+### On a Mac
+
+This needs a Mac and a hand to add the shortcut, so CI does not run it.
+
+With Rust installed:
+
+```text
+cargo build
+mkdir -p ~/.config/tin && cp examples/macos-policy.toml ~/.config/tin/policy.toml
+./target/debug/tin list --all                        # every App Intent and system verb, and the policy's verdict
+uv run scripts/mac-check.py --count --read           # M1 and M3
+```
+
+An MCP client runs `target/debug/tin serve --stdio`. To call an intent, write its shortcut and add it once:
+
+```text
+./target/debug/tin shortcut com.sindresorhus.Week-Number GetWeekNumberIntent --out .
+open "tin com.sindresorhus.Week-Number.GetWeekNumberIntent.shortcut"   # tap Add Shortcut
+```
 
 ## What it does
 
@@ -69,55 +128,31 @@ On a Mac the same core serves a second backend:
   recognised offline by Parakeet-tdt-0.6b-v3 (Ukrainian and English); a push-to-talk notification button and Quick
   Settings tile keep transcripts for `speech__push_to_talk`. See [Speech](#speech).
 
-Not here: the phone dialing out to a server, other users or work profiles, iOS.
+## What it does not do
 
-## Quick start
-
-You need an Android 16+ phone with USB debugging on, a Mac or Linux machine with `adb`, Rust, the Android NDK and JDK
-17+, and [Shizuku](https://github.com/RikkaApps/Shizuku/releases) installed on the phone.
-
-```bash
-rustup target add aarch64-linux-android
-./scripts/build.sh                                   # Rust core → libtin.so → debug APK
-adb install android/app/build/outputs/apk/debug/app-debug.apk
-adb shell "$(adb shell pm path moe.shizuku.privileged.api | sed 's/package://; s/base.apk//')lib/arm64/libshizuku.so"
-adb shell mkdir -p /data/local/tmp/tin
-adb push examples/demo-policy.toml /data/local/tmp/tin/policy.toml
-adb shell am start -n io.github.egoushka.tin/.MainActivity   # tap "Allow" in Shizuku's dialog
-adb forward tcp:7381 localabstract:tin
-```
-
-To skip the build, install `tin-<version>.apk` from the [latest release](https://github.com/Egoushka/tin/releases/latest)
-(or follow it with Obtainium, APK filter `tin-.*\.apk`; see [docs/home-updates.md](docs/home-updates.md)). It is signed
-with the same key as Home, which Home's voice binding needs. A debug build from here has another signer: uninstall one before installing the other.
-
-Then point an MCP client at `http://127.0.0.1:7381/mcp` (`POST` with `Content-Type: application/json`; a request whose `Origin` or `Host` is not loopback is refused, so a web page cannot drive it), or run the acceptance script, which lists the tools and
-sets one alarm (keep the phone unlocked; Android refuses device-state functions while locked):
-
-```bash
-uv run scripts/accept.py --policy demo --alarm 13:37
-```
-
-Without the app, `adb shell /data/local/tmp/tin/bin/tin serve --stdio` speaks MCP over stdin and stdout, and
-`tin list --all` shows every function and what the policy decides for it.
-
-On a Mac, with Rust installed:
-
-```bash
-cargo build
-mkdir -p ~/.config/tin && cp examples/macos-policy.toml ~/.config/tin/policy.toml
-./target/debug/tin list --all                        # every App Intent and system verb, and the policy's verdict
-uv run scripts/mac-check.py --count --read           # M1 and M3
-```
-
-An MCP client runs `target/debug/tin serve --stdio`. To call an intent, write its shortcut and add it once:
-
-```bash
-./target/debug/tin shortcut com.sindresorhus.Week-Number GetWeekNumberIntent --out .
-open "tin com.sindresorhus.Week-Number.GetWeekNumberIntent.shortcut"   # tap Add Shortcut
-```
+- It does not run a function that can move money: the rule is checked before the allowlist and no policy entry lifts it.
+- It does not let the phone dial out to a server, and it does not serve other users or work profiles.
+- It does not support iOS.
+- On a Mac it does not pass App Intent parameters yet.
+- It does not change anything without a tap in the approvals app; without an approvals server such calls are refused.
+- Speech numbers on the phone are pending: only the Mac benchmark is measured.
 
 ## How it works
+
+```mermaid
+flowchart LR
+    agent["MCP client on the computer"] -- "HTTP over adb forward" --> tin
+    tin -- "held call (PUT item)" --> approvals["approvals server"]
+    approvals -- "signed decision" --> tin
+    subgraph phone["Android 16+ phone"]
+        shizuku["Shizuku"] -- "starts as shell user" --> host["tin app's service"]
+        host -- "runs, restarts" --> tin["tin (Rust)"]
+        tin -- "policy.toml" --> policy{"allowed? moves money?"}
+        policy -- "yes / no" --> cmd["cmd app_function"]
+        cmd --> apps["apps' AppFunctions<br/>(Settings, alarms, …)"]
+        policy -- "yes / no" --> shell["dumpsys, uiautomator, input"]
+    end
+```
 
 `tin` is one 570 KB Rust binary. On each `tools/list` it runs `cmd app_function list-app-functions`, parses the
 AppSearch documents into tools, and filters them through the policy; `tools/call` runs `cmd app_function
@@ -157,7 +192,7 @@ foreground `SpeechService` records and decodes; tin reaches it through `@tin-spe
 serves for root and shell only. Parakeet is an offline model, so Silero VAD cuts the mic stream into utterances and
 each one is decoded whole. The Kotlin library in `android/speech` has no tin dependency.
 
-Mac benchmark on FLEURS (`bench/run-all.sh`, table and method in [bench/results.md](bench/results.md)): Parakeet int8
+Mac benchmark on FLEURS (`bench/run-all.sh` fetches the data and models and writes the table and method to `bench/results.md`, which is not kept in the repo): Parakeet int8
 reaches 9.6% WER on all 750 Ukrainian test clips at 0.11× real time on 4 CPU threads. Phone numbers are pending:
 `uv run scripts/speech-check.py` measures them once the Pixel is set up.
 
@@ -178,8 +213,15 @@ reaches 9.6% WER on all 750 Ukrainian test clips at 0.11× real time on 4 CPU th
 - [examples/macos-policy.toml](examples/macos-policy.toml): the Mac read tools, the held write verbs and one intent,
   for `scripts/mac-check.py`.
 - [docs/specs/2026-11-01-speech.md](docs/specs/2026-11-01-speech.md): speech design, checks S1–S8.
-- [bench/results.md](bench/results.md): Parakeet vs Whisper on FLEURS uk/en, with the command that made it.
+- [bench/run-all.sh](bench/run-all.sh): reproduces the Parakeet vs Whisper benchmark on FLEURS uk/en.
 - [AGENTS.md](AGENTS.md): build and test commands, rules for changing the code.
+
+## Help and feedback
+
+- A question, an idea or something you built: [Discussions](https://github.com/Egoushka/tin/discussions).
+- Something broken or a change you want: [open an issue](https://github.com/Egoushka/tin/issues/new/choose).
+- A vulnerability: a [private advisory](https://github.com/Egoushka/tin/security/advisories/new), not a public issue.
+- More in [SUPPORT.md](.github/SUPPORT.md).
 
 ## Licence
 
