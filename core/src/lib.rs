@@ -2,6 +2,7 @@
 //! served by a process running as the shell user. macOS: App Intents and Mac system tools.
 
 pub mod backend;
+pub mod doctor;
 pub mod gate;
 pub mod macos;
 pub mod marks;

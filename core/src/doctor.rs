@@ -1,0 +1,199 @@
+//! `tin doctor`: one paste-able markdown report for a bug report. It prints setting names and whether they are set,
+//! never their values, and scrubs what is left (home path, token-shaped strings, credentials in URLs, private
+//! addresses and non-public host names) before it prints. It sends nothing anywhere: no network call is made.
+
+use crate::backend::Backend;
+use crate::policy::{Decision, Policy, SYSTEM, Subject};
+use std::fmt::Write;
+
+pub const COMMIT: &str = env!("TIN_COMMIT");
+
+pub struct Report {
+    pub text: String,
+    pub ok: bool,
+}
+
+pub struct Inputs<'a> {
+    pub platform: &'a str,
+    pub policy_path: &'a str,
+    pub backend: &'a dyn Backend,
+    /// The home directory, shown as `~`.
+    pub home: Option<&'a str>,
+}
+
+pub fn run(i: &Inputs) -> Report {
+    let mut checks: Vec<(&str, Result<String, String>)> = Vec::new();
+    let mut config: Vec<(&str, bool)> = Vec::new();
+
+    let text = std::fs::read_to_string(i.policy_path);
+    let mut policy: Option<Policy> = None;
+    config.push(("policy file", text.is_ok()));
+    checks.push((
+        "policy",
+        match text {
+            Ok(t) => match Policy::from_toml(&t) {
+                Ok(p) => {
+                    let rules = p.allow.len() + p.approval.len();
+                    policy = Some(p);
+                    Ok(format!("loaded, {rules} rule(s)"))
+                }
+                // The first line names the position; the lines after it quote the file.
+                Err(e) => Err(e.lines().next().unwrap_or("could not be parsed").to_string()),
+            },
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                Ok("no policy file, so every function is denied (the default)".into())
+            }
+            Err(e) => Err(format!("policy file is unreadable: {}", e.kind())),
+        },
+    ));
+
+    let functions = i.backend.functions();
+    let verbs = i.backend.verbs();
+    checks.push((
+        "backend",
+        match &functions {
+            Ok(f) => Ok(format!("{} app function(s), {} system verb(s)", f.len(), verbs.len())),
+            Err(e) => Err(format!("listing app functions failed: {}", e.lines().next().unwrap_or("no detail"))),
+        },
+    ));
+
+    let default = Policy::default();
+    let p = policy.as_ref().unwrap_or(&default);
+    config.push(("[[allow]] / [[approval]] rules", !p.allow.is_empty() || !p.approval.is_empty()));
+    config.push(("[approvals]", p.approvals.is_some()));
+    if let Some(a) = &p.approvals {
+        config.push(("[approvals] url", !a.url.is_empty()));
+        config.push(("[approvals] token_file", !a.token_file.is_empty()));
+        config.push(("[approvals] key_file", !a.key_file.is_empty()));
+        config.push(("[approvals] callback_listen", a.callback_listen.is_some()));
+    }
+    config.push(("[speech] enabled", p.speech.enabled));
+    config.push(("[notifications] show_codes", !p.notifications.show_codes.is_empty()));
+    config.push(("[telemetry]", p.telemetry.is_some()));
+
+    if policy.is_some() && functions.is_ok() {
+        let listed: Vec<Subject> = verbs
+            .iter()
+            .map(|v| Subject { package: SYSTEM, id: v.name, read_only: Some(v.read_only) })
+            .chain(functions.iter().flatten().map(Subject::from))
+            .collect();
+        let stray = p.allow.iter().chain(&p.approval).filter(|r| !listed.iter().any(|s| r.matches(s))).count();
+        checks.push((
+            "rules",
+            if stray == 0 {
+                Ok("every rule matches a function on this machine".into())
+            } else {
+                Err(format!("{stray} rule(s) match no function here (check the spelling and that the app is installed)"))
+            },
+        ));
+    }
+
+    if let Some(a) = &p.approvals {
+        let readable = |path: &str| std::fs::File::open(path).is_ok();
+        for (name, path) in [("approvals token_file", &a.token_file), ("approvals key_file", &a.key_file)] {
+            checks.push((name, if readable(path) { Ok("readable".into()) } else { Err("missing or unreadable".into()) }));
+        }
+    } else if let Some(f) = functions.as_ref().ok().map(|f| f.iter().filter(|f| p.decide(f) == Decision::Approval).count()).filter(|n| *n > 0) {
+        checks.push(("approvals", Err(format!("{f} function(s) need an approval tap but there is no [approvals] table, so calls to them are refused"))));
+    }
+
+    let ok = checks.iter().all(|(_, c)| c.is_ok());
+    let mut out = String::new();
+    let _ = writeln!(out, "## Tool\n\n- name: tin\n- version: {}\n- commit: {COMMIT}\n", env!("CARGO_PKG_VERSION"));
+    let _ = writeln!(
+        out,
+        "## Platform\n\n- os: {}\n- arch: {}\n- runtime: native Rust binary, {} backend\n",
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+        i.platform
+    );
+    let _ = writeln!(out, "## Configuration\n");
+    for (name, set) in &config {
+        let _ = writeln!(out, "- {name}: {}", if *set { "set" } else { "not set" });
+    }
+    let _ = writeln!(out, "\n## Checks\n");
+    for (name, c) in &checks {
+        let (state, detail) = match c {
+            Ok(d) => ("ok", d),
+            Err(d) => ("fail", d),
+        };
+        let _ = writeln!(out, "- {name}: {state}: {}", scrub(detail, i.home));
+    }
+    let _ = writeln!(out, "\nResult: {}", if ok { "all checks passed" } else { "a check failed" });
+    Report { text: out, ok }
+}
+
+/// Removes what must not reach a bug report from text that came from the machine.
+pub fn scrub(text: &str, home: Option<&str>) -> String {
+    let mut s = text.to_string();
+    if let Some(h) = home.map(|h| h.trim_end_matches('/')).filter(|h| !h.is_empty()) {
+        s = s.replace(h, "~");
+    }
+    s = crate::redact::redact(&strip_url_credentials(&s));
+    mask_hosts(&s)
+}
+
+fn strip_url_credentials(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(at) = rest.find("://") {
+        let (head, tail) = rest.split_at(at + 3);
+        out.push_str(head);
+        let end = tail.find(|c: char| c == '/' || c.is_whitespace() || matches!(c, '"' | '\'' | '?' | '#')).unwrap_or(tail.len());
+        let authority = &tail[..end];
+        match authority.rfind('@') {
+            Some(i) => out.push_str(&authority[i + 1..]),
+            None => out.push_str(authority),
+        }
+        rest = &tail[end..];
+    }
+    out.push_str(rest);
+    out
+}
+
+fn is_host_char(c: char) -> bool {
+    c.is_ascii_alphanumeric() || matches!(c, '.' | '-')
+}
+
+/// Masks private IPv4 addresses, `.lab` / `.ts.net` style names and the host of a URL that has no public name.
+fn mask_hosts(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while !rest.is_empty() {
+        let start = rest.find(is_host_char).unwrap_or(rest.len());
+        let (gap, tail) = rest.split_at(start);
+        out.push_str(gap);
+        if tail.is_empty() {
+            break;
+        }
+        let end = tail.find(|c: char| !is_host_char(c)).unwrap_or(tail.len());
+        let token = &tail[..end];
+        if is_private_ipv4(token) {
+            out.push_str("[private-address]");
+        } else if is_private_name(token) || (gap.ends_with("://") && !token.contains('.') && token != "localhost") {
+            out.push_str("[private-host]");
+        } else {
+            out.push_str(token);
+        }
+        rest = &tail[end..];
+    }
+    out
+}
+
+fn is_private_name(token: &str) -> bool {
+    let t = token.to_ascii_lowercase();
+    [".lab", ".ts.net", ".local", ".lan", ".internal", ".home.arpa", ".corp"].iter().any(|s| t.ends_with(s))
+}
+
+fn is_private_ipv4(token: &str) -> bool {
+    let parts: Vec<u8> = token.split('.').filter_map(|p| p.parse().ok()).collect();
+    if parts.len() != 4 || token.split('.').count() != 4 {
+        return false;
+    }
+    match (parts[0], parts[1]) {
+        (10, _) | (192, 168) | (169, 254) => true,
+        (172, b) => (16..=31).contains(&b),
+        (100, b) => (64..=127).contains(&b),
+        _ => false,
+    }
+}
