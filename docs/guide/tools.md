@@ -1,0 +1,63 @@
+---
+title: "Tools"
+description: "The tools tin serves: its own helpers, the Android and macOS system tools, speech tools, and how app functions are named."
+order: 21
+section: "Reference"
+---
+
+Which of these an agent sees depends on the policy. `tin list --all` prints them all with the verdict for your policy. Every tool name below is defined in [core/src/system.rs](../../core/src/system.rs), [core/src/macos.rs](../../core/src/macos.rs), [core/src/speech.rs](../../core/src/speech.rs) or [core/src/mcp.rs](../../core/src/mcp.rs).
+
+## Helpers
+
+| Tool | What it does |
+|---|---|
+| `tin__doctor` | Reports whether the policy was found, how many tools it lets through, whether the approvals server is configured and reachable, and what is wrong. Reads no device data. |
+| `approval__wait` | Takes a `ticket` and keeps waiting for the owner's decision on a held call. Listed only when the approvals gate is on and a held tool exists. |
+
+## Android system tools
+
+Name them in the policy as `package = "system"` and the verb.
+
+| Verb | Kind | What it does |
+|---|---|---|
+| `notifications` | read | Active notifications. Banking apps are left out and counted. One-time codes are masked. |
+| `usage` | read | Foreground time and last use per app, most used first. |
+| `foreground_app` | read | The app and activity on screen. |
+| `screen_text` | read | Text on screen from a `uiautomator` dump. Refused while a banking app is in front. |
+| `screen_marks` | read | A screenshot with numbered boxes over tappable things. Same banking refusal. |
+| `battery` | read | Level, status, plug, temperature, health, voltage. |
+| `connectivity` | read | Default network, every network's transports, airplane mode. |
+| `tap` | write | Tap at x, y in pixels. |
+| `tap_mark` | write | Tap a numbered box from `screen_marks`. |
+| `swipe` | write | Swipe from x1, y1 to x2, y2 over `ms` milliseconds. |
+| `type_text` | write | Type ASCII text into the focused field. |
+| `key` | write | Press a key such as `KEYCODE_HOME`. |
+| `launch` | write | Open an app by package name. Banking apps are refused. |
+| `settings_put` | write | Set a value in the `system`, `secure` or `global` settings namespace. |
+
+A write verb is held until you tap Run in the approvals app.
+
+## macOS system tools
+
+| Verb | Kind | What it does |
+|---|---|---|
+| `memory` | read | RAM, memory pressure, swap, page classes. |
+| `processes` | read | Processes with the most resident memory. |
+| `stale_processes` | read | Leftover build and test processes. Above a swap threshold it proposes `system__kill` calls. |
+| `launch_agents` | read | launchd jobs in this login session. |
+| `kill` | write | Send TERM, INT or KILL. It checks the process start time, so a reused pid is never killed. |
+| `quit_app` | write | Ask an app to quit by bundle id. |
+| `unload_agent` | write | Unload a launchd agent of this user. Never an Apple agent. |
+
+## Speech tools
+
+Listed only with `[speech] enabled = true`.
+
+| Tool | What it does |
+|---|---|
+| `speech__transcribe` | Records until the speaker stops, or `seconds` (1 to 60, default 8) pass, and returns the text. |
+| `speech__push_to_talk` | Returns what the owner said with the push-to-talk button. Pass `since_id` to get only newer ones. |
+
+## App functions and App Intents
+
+Each AppFunction (Android) or App Intent (macOS) becomes one tool with a JSON Schema built from the app's own metadata. Use `tin list --all` to see the generated tool name, the package and the function id for the policy rule. Functions that can move money are listed as `refuse` and never run.
