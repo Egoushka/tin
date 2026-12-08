@@ -1,0 +1,28 @@
+# README system (Egoushka/ci readme-kit): the banner, the promise line and the demo are drawn from this file.
+name = "tin"
+promise = "Lets AI agents use an Android phone or a Mac through MCP: apps' AppFunctions and App Intents and the device's own state become typed tools, nothing changes without a tap in the approvals app, and payments never run."
+kind = "tool"
+tags = ["Rust", "MCP server", "Android 16+ / macOS"]
+# Lines of the real recording below (.github/readme/demo.txt).
+specimen = [
+  "allow     system__memory                                     system memory",
+  "allow     system__processes                                  system processes",
+  "approval  system__kill                                       system kill",
+  "approval  system__quit_app                                   system quit_app",
+  "",
+  "test policy_money_never_reaches_backend ... ok",
+]
+
+[demo]
+title = "tin list and the money-rule tests: recorded from a clone on Linux"
+cols = 84
+
+[[demo.step]]
+cmd = "./target/debug/tin list --all --platform macos --policy examples/macos-policy.toml"
+
+[[demo.step]]
+cmd = "cargo test --test bridge policy_ -- --test-threads=1"
+show = "4-11"
+
+[quickstart]
+image = "rust:1"

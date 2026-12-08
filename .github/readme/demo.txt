@@ -1,0 +1,18 @@
+$ ./target/debug/tin list --all --platform macos --policy examples/macos-policy.toml
+allow     system__memory                                     system memory
+allow     system__processes                                  system processes
+allow     system__stale_processes                            system stale_processes
+allow     system__launch_agents                              system launch_agents
+approval  system__kill                                       system kill
+approval  system__quit_app                                   system quit_app
+approval  system__unload_agent                               system unload_agent
+$ cargo test --test bridge policy_ -- --test-threads=1
+…
+running 5 tests
+test doctor_says_why_a_missing_policy_denies_everything ... ok
+test policy_empty_lists_nothing ... ok
+test policy_money_never_reaches_backend ... ok
+test policy_money_rule_covers_every_mono_function ... ok
+test policy_state_change_without_approvals_server_is_refused ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 15 filtered out; finished in 0.17s
