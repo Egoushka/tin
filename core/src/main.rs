@@ -10,6 +10,9 @@ const USAGE: &str = "usage:
   tin serve [--stdio] [--socket NAME] [--policy FILE]   serve MCP (default: HTTP on abstract socket @tin)
   tin list [--all] [--policy FILE]                      show tool names and what the policy decides (allow, approval,
                                                         refuse, deny)
+  tin doctor [--policy FILE]                            print a paste-able report for a bug report (names, never values;
+                                                        sends nothing); exit 1 when a check fails
+  tin --version                                         print the version and commit
   tin probe [--socket NAME]                             GET /health over the socket, print the status
   tin shortcut BUNDLE_ID INTENT [--out DIR]             macOS: write the signed shortcut that runs one App Intent;
                                                         open it once to add it to Shortcuts
@@ -87,6 +90,18 @@ fn main() {
             }
             _ => Err(USAGE.to_string()),
         },
+        Some("doctor") => backend().map(|backend| {
+            let home = std::env::var("HOME").ok();
+            let report = tin_core::doctor::run(&tin_core::doctor::Inputs { platform: &platform, policy_path: &policy_path, backend: &*backend, home: home.as_deref() });
+            print!("{}", report.text);
+            if !report.ok {
+                std::process::exit(1);
+            }
+        }),
+        Some("--version" | "version") => {
+            println!("tin {} ({})", env!("CARGO_PKG_VERSION"), tin_core::doctor::COMMIT);
+            Ok(())
+        }
         Some("probe") => transport::probe(&socket).map(|code| println!("{code}")),
         _ => Err(USAGE.to_string()),
     };

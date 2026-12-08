@@ -42,6 +42,17 @@ cargo build
 cargo test --test bridge policy_
 ```
 
+### Install and check
+
+The phone app is the `tin-*.apk` of the [latest release](https://github.com/Egoushka/tin/releases/latest). The
+command line builds from source with Rust, and `tin doctor` prints a report you can paste into an issue (setting
+names only, never values; it sends nothing):
+
+```sh
+cargo install --locked --git https://github.com/Egoushka/tin tin-core
+tin doctor --platform macos
+```
+
 ### On an Android phone
 
 These steps need a phone, so CI does not run them.
