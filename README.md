@@ -163,6 +163,7 @@ reaches 9.6% WER on all 750 Ukrainian test clips at 0.11× real time on 4 CPU th
 
 ## Docs
 
+- [hrabovskyi.online/projects/tin/docs/](https://hrabovskyi.online/projects/tin/docs/): install, configuration and troubleshooting (source: [docs/guide](docs/guide)).
 - [docs/specs/2026-11-01-appfunctions-mcp-bridge.md](docs/specs/2026-11-01-appfunctions-mcp-bridge.md): the design,
   acceptance checks A1–A8 and stop conditions.
 - [docs/results/2026-11-01-pixel-8a.md](docs/results/2026-11-01-pixel-8a.md): the device run, A4–A8 with evidence.
