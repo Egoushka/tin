@@ -79,3 +79,10 @@
   secrets, bearer tokens and long opaque tokens are masked. Successful output is not redacted.
 - `tin__doctor` is the one tool the policy cannot hide. It reports setup health only (policy found, rule typos,
   approvals files readable) and never a secret value or device data; keep it that way when adding fields.
+
+## Landing
+
+This repo lands directly through the landing service (`land = true` in the workspace `repos.toml`, chargehand `land serve`, D-274): `ws ship` hands the commit to the service, which merges it onto its own main, runs the check once on the merged tree, pushes GitHub (the saved copy) and answers with one verdict; no PR, no rebase turn. A change to a workflow, CODEOWNERS or a guard or secrets-policy path stays a PR (a second reader).
+- Check: `cargo test` at the root (the `core` crate), about 54 s cold and 10 s warm in the service checkout. The Android modules are not tested by it (no JDK on the box): they are tested by `ci` on GitHub after the landing.
+- After a landing GitHub sees an owner push to `main`, so the workflows run as they did after a merge: `ci` (core tests and clippy, the APK builds, signed with the release key and published as before, the emulator tests) and `readme`. Tags, pins and deploys are untouched: nothing here deploys on a main push.
+- Gotcha: `land_gate` is `ci`. A red Android job on `main` closes the breaker, so the next change ships as a PR until `main` is green again.
