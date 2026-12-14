@@ -14,13 +14,9 @@ updates:
     groups:
       all:
         patterns: ["*"]
+  # android/kvaesitso is a vendored tree: edits there need a matching entry in kvaesitso.patches (check S0.1), so no npm updates for its docs.
   - package-ecosystem: gradle
     directory: /android
-    schedule: { interval: weekly }
-    cooldown: { default-days: 6 }
-    commit-message: { prefix: build }
-  - package-ecosystem: npm
-    directory: /android/kvaesitso/docs
     schedule: { interval: weekly }
     cooldown: { default-days: 6 }
     commit-message: { prefix: build }
