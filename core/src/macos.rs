@@ -3,8 +3,9 @@
 //! program runs with argv, never through a shell; write verbs only run after an approvals tap.
 
 use crate::backend::{Backend, run_argv, run_with_timeout};
+use crate::marks;
 use crate::metadata::Function;
-use crate::system::{Action, Verb, arg_text, exec_plain, object, sh};
+use crate::system::{Action, IMAGE_KEY, Verb, arg_text, exec_plain, object, sh};
 use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -443,6 +444,11 @@ pub const VERBS: &[Verb] = &[
     UNLOAD_AGENT,
     CLIPBOARD_GET,
     CLIPBOARD_SET,
+    SCREENSHOT,
+    SCREEN_MARKS,
+    CLICK,
+    TYPE_TEXT,
+    KEY,
 ];
 
 pub fn verb(name: &str) -> Option<&'static Verb> {
@@ -705,6 +711,264 @@ const CLIPBOARD_SET: Verb = Verb {
         },
     },
 };
+
+const SCREENSHOT: Verb = Verb {
+    name: "screenshot",
+    read_only: true,
+    description: "A PNG screenshot of the main display now. Returns the image and its width and height in pixels.",
+    schema: || object(json!({}), &[]),
+    action: Action::Read {
+        run: |_, shell| {
+            let shot = read_screenshot(shell)?;
+            let (width, height) = marks::png_size(&shot)?;
+            Ok(json!({
+                "bytes": shot.len(),
+                "width": width,
+                "height": height,
+                IMAGE_KEY: marks::base64_encode(&shot),
+            }))
+        },
+    },
+};
+
+/// JXA: frontmost process's window and its common accessibility controls, positioned in screen pixels.
+const AX_SCRIPT: &str = r#"
+const se = Application('System Events');
+let out = {app: '', elements: []};
+try {
+  const p = se.processes.whose({frontmost: true})[0];
+  out.app = p.name() || '';
+  const w = p.windows[0];
+  const add = (e, fallback) => {
+    try {
+      const pos = e.position(), sz = e.size();
+      let label = '';
+      try { label = e.name() || e.title() || e.description() || ''; } catch (_) {}
+      out.elements.push({role: fallback, label: label ? String(label) : '', x: pos[0], y: pos[1], w: sz[0], h: sz[1]});
+    } catch (_) {}
+  };
+  if (w) {
+    try {
+      const pos = w.position(), sz = w.size();
+      let title = '';
+      try { title = w.name() || ''; } catch (_) {}
+      out.elements.push({role: 'AXWindow', label: title ? String(title) : '', x: pos[0], y: pos[1], w: sz[0], h: sz[1]});
+    } catch (_) {}
+    for (const key of ['buttons', 'textFields', 'checkboxes', 'radioButtons', 'popUpButtons', 'menuButtons', 'links', 'tabs']) {
+      try {
+        const arr = w[key]();
+        const n = Math.min(arr.length, 12);
+        for (let i = 0; i < n; i++) add(arr[i], key);
+      } catch (_) {}
+    }
+  }
+} catch (_) {}
+JSON.stringify(out);
+"#;
+
+const SCREEN_MARKS: Verb = Verb {
+    name: "screen_marks",
+    read_only: true,
+    description: "A screenshot with numbered boxes over the frontmost app's window and accessibility controls (buttons, fields, checkboxes, links, tabs); fewer than three gets a numbered 4 x 8 grid (`sparse`). Returns the image and each mark's number, bounds, centre and label; click one with system__click using its x and y.",
+    schema: || object(json!({}), &[]),
+    action: Action::Read {
+        run: |_, shell| {
+            let shot = read_screenshot(shell)?;
+            let (width, height) = marks::png_size(&shot)?;
+            let raw = sh(shell, &["osascript", "-l", "JavaScript", "-e", AX_SCRIPT])?;
+            let (app, mut list) = parse_ax(&raw)?;
+            let sparse = marks::is_sparse(&list);
+            if sparse {
+                marks::add_grid(&mut list, width as i64, height as i64);
+            }
+            let (image, _) = marks::render(&shot, &list)?;
+            let id = marks::remember(&app, &list);
+            Ok(json!({
+                "marks_id": id,
+                "app": app,
+                "sparse": sparse,
+                "screen": { "width": width, "height": height },
+                "marks": list.iter().map(marks::Mark::to_json).collect::<Vec<_>>(),
+                IMAGE_KEY: marks::base64_encode(&image),
+            }))
+        },
+    },
+};
+
+/// Longest typed string accepted by `type_text`, in characters.
+pub const MAX_TYPE_TEXT: usize = 4000;
+const MAX_CLICK_COORD: i64 = 100_000;
+
+fn click_coord(args: &Value, k: &str) -> Result<i64, String> {
+    let n = args.get(k).and_then(Value::as_i64).ok_or_else(|| format!("{k}: an integer is required"))?;
+    if !(0..=MAX_CLICK_COORD).contains(&n) {
+        return Err(format!("{k}: {n} is outside 0..{MAX_CLICK_COORD}"));
+    }
+    Ok(n)
+}
+
+const CLICK: Verb = Verb {
+    name: "click",
+    read_only: false,
+    description: "Click at screen coordinates (x, y) in pixels from the top-left, through System Events (needs Accessibility permission).",
+    schema: || {
+        object(
+            json!({
+                "x": { "type": "integer", "minimum": 0, "maximum": MAX_CLICK_COORD, "description": "pixels from the left" },
+                "y": { "type": "integer", "minimum": 0, "maximum": MAX_CLICK_COORD, "description": "pixels from the top" }
+            }),
+            &["x", "y"],
+        )
+    },
+    action: Action::Write {
+        argv: |args| {
+            let (x, y) = (click_coord(args, "x")?, click_coord(args, "y")?);
+            Ok(vec![
+                "osascript".into(),
+                "-e".into(),
+                format!("tell application \"System Events\" to click at {{{x}, {y}}}"),
+            ])
+        },
+        describe: |args, _| format!("click at ({}, {})", arg_text(args, "x"), arg_text(args, "y")),
+        exec: exec_plain,
+    },
+};
+
+const TYPE_TEXT: Verb = Verb {
+    name: "type_text",
+    read_only: false,
+    description: "Type text into the focused control through System Events (needs Accessibility permission).",
+    schema: || {
+        object(
+            json!({ "text": { "type": "string", "maxLength": MAX_TYPE_TEXT, "description": "the text to type" } }),
+            &["text"],
+        )
+    },
+    action: Action::Write {
+        argv: |args| {
+            let text = args.get("text").and_then(Value::as_str).ok_or("text: a string is required")?;
+            if text.chars().count() > MAX_TYPE_TEXT {
+                return Err(format!("text: at most {MAX_TYPE_TEXT} characters"));
+            }
+            if text.contains('\0') {
+                return Err("text: contains a NUL character".into());
+            }
+            Ok(vec![
+                "osascript".into(),
+                "-e".into(),
+                "on run argv".into(),
+                "-e".into(),
+                "tell application \"System Events\" to keystroke (item 1 of argv)".into(),
+                "-e".into(),
+                "end run".into(),
+                "--".into(),
+                text.to_string(),
+            ])
+        },
+        describe: |args, _| format!("type \"{}\"", clip(&arg_text(args, "text"), 120)),
+        exec: exec_plain,
+    },
+};
+
+const MODIFIERS: &[(&str, &str)] = &[("cmd", "command down"), ("shift", "shift down"), ("alt", "option down"), ("ctrl", "control down")];
+
+const KEY: Verb = Verb {
+    name: "key",
+    read_only: false,
+    description: "Press a macOS key code through System Events (for example keycode 53 is Escape), with optional modifiers cmd, shift, alt, ctrl.",
+    schema: || {
+        object(
+            json!({
+                "keycode": { "type": "integer", "minimum": 0, "maximum": 127, "description": "macOS virtual key code" },
+                "modifiers": {
+                    "type": "array", "maxItems": 4, "uniqueItems": true,
+                    "items": { "type": "string", "enum": MODIFIERS.iter().map(|(k, _)| *k).collect::<Vec<_>>() },
+                    "description": "held modifiers"
+                }
+            }),
+            &["keycode"],
+        )
+    },
+    action: Action::Write {
+        argv: |args| {
+            let code = args.get("keycode").and_then(Value::as_i64).ok_or("keycode: an integer is required")?;
+            if !(0..=127).contains(&code) {
+                return Err(format!("keycode: {code} is outside 0..127"));
+            }
+            let mut mods: Vec<&str> = Vec::new();
+            if let Some(list) = args.get("modifiers") {
+                let arr = list.as_array().ok_or("modifiers: an array is required")?;
+                if arr.len() > MODIFIERS.len() {
+                    return Err(format!("modifiers: at most {} modifiers", MODIFIERS.len()));
+                }
+                for m in arr {
+                    let name = m.as_str().ok_or("modifiers: strings are required")?;
+                    let label = MODIFIERS.iter().find(|(k, _)| *k == name).map(|(_, v)| *v).ok_or_else(|| format!("modifiers: {name:?} is not cmd, shift, alt or ctrl"))?;
+                    if mods.contains(&label) {
+                        return Err(format!("modifiers: {name} listed more than once"));
+                    }
+                    mods.push(label);
+                }
+            }
+            let using = if mods.is_empty() { String::new() } else { format!(" using {{{}}}", mods.join(", ")) };
+            Ok(vec![
+                "osascript".into(),
+                "-e".into(),
+                format!("tell application \"System Events\" to key code {code}{using}"),
+            ])
+        },
+        describe: |args, _| {
+            let mods: Vec<String> = args
+                .get("modifiers")
+                .and_then(Value::as_array)
+                .map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect())
+                .unwrap_or_default();
+            let prefix = if mods.is_empty() { String::new() } else { format!("{} + ", mods.join(" + ")) };
+            format!("press {prefix}key code {}", arg_text(args, "keycode"))
+        },
+        exec: exec_plain,
+    },
+};
+
+static SHOTS: AtomicU64 = AtomicU64::new(1);
+
+/// One PNG of the main display; `screencapture` writes a temporary file, which is read and removed at once.
+fn read_screenshot(shell: crate::system::Shell) -> Result<Vec<u8>, String> {
+    let path = std::env::temp_dir().join(format!("tin-shot-{}-{}.png", std::process::id(), SHOTS.fetch_add(1, Ordering::Relaxed)));
+    let arg = path.to_string_lossy().to_string();
+    let result = sh(shell, &["screencapture", "-x", "-t", "png", &arg]);
+    let bytes = std::fs::read(&path).map_err(|e| format!("screenshot: {e}"));
+    let _ = std::fs::remove_file(&path);
+    result?;
+    bytes
+}
+
+/// The JSON `AX_SCRIPT` prints: app name and elements with bounds in screen pixels.
+pub fn parse_ax(text: &str) -> Result<(String, Vec<marks::Mark>), String> {
+    let v: Value = serde_json::from_str(text.trim()).map_err(|e| format!("AX tree: {e}"))?;
+    let app = v.get("app").and_then(Value::as_str).unwrap_or("").to_string();
+    let num = |o: &Value, k: &str| -> Option<i64> {
+        o.get(k).and_then(Value::as_i64).or_else(|| o.get(k).and_then(Value::as_f64).map(|f| f.round() as i64))
+    };
+    let mut list = Vec::new();
+    for e in v.get("elements").and_then(Value::as_array).into_iter().flatten() {
+        if list.len() >= 60 {
+            break;
+        }
+        let (Some(x), Some(y), Some(w), Some(h)) = (num(e, "x"), num(e, "y"), num(e, "w"), num(e, "h")) else { continue };
+        if w <= 0 || h <= 0 {
+            continue;
+        }
+        let label = e
+            .get("label")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|s| if s.chars().count() <= 60 { s.to_string() } else { format!("{}…", s.chars().take(60).collect::<String>()) });
+        list.push(marks::Mark { n: list.len() + 1, bounds: [x, y, x + w, y + h], label, kind: "node" });
+    }
+    Ok((app, list))
+}
 
 fn clip(s: &str, n: usize) -> String {
     if s.chars().count() <= n { s.to_string() } else { format!("{}…", s.chars().take(n).collect::<String>()) }

@@ -125,7 +125,8 @@ pub fn serve_http(server: Arc<Server>, listener: UnixListener) -> std::io::Resul
         stream.set_read_timeout(Some(std::time::Duration::from_secs(60))).ok();
         let server = server.clone();
         std::thread::spawn(move || {
-            let result = stream.try_clone().and_then(|r| handle_connection(&server, r, stream, Routes::All));
+            let gate = server.gate();
+            let result = stream.try_clone().and_then(|r| handle_connection(Some(&server), gate, r, stream, Routes::All));
             if let Err(e) = result
                 && !matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut)
             {
@@ -150,9 +151,32 @@ pub fn serve_decisions(server: Arc<Server>, listener: TcpListener) -> std::io::R
         stream.set_read_timeout(Some(std::time::Duration::from_secs(30))).ok();
         let server = server.clone();
         std::thread::spawn(move || {
-            let result = stream.try_clone().and_then(|r| handle_connection(&server, r, stream, Routes::DecisionOnly));
+            let gate = server.gate();
+            let result = stream.try_clone().and_then(|r| handle_connection(Some(&server), gate, r, stream, Routes::DecisionOnly));
             if let Err(e) = result {
                 eprintln!("tin: decision connection: {e}");
+            }
+        });
+    }
+    Ok(())
+}
+
+/// The same callback listener when the gate belongs to a hub rather than a `Server`.
+pub fn serve_gate_decisions(gate: Arc<crate::gate::Gate>, listener: TcpListener) -> std::io::Result<()> {
+    for stream in listener.incoming() {
+        let stream: TcpStream = match stream {
+            Ok(s) => s,
+            Err(e) => {
+                eprintln!("tin hub: accept: {e}");
+                continue;
+            }
+        };
+        stream.set_read_timeout(Some(std::time::Duration::from_secs(30))).ok();
+        let gate = gate.clone();
+        std::thread::spawn(move || {
+            let result = stream.try_clone().and_then(|r| handle_connection(None, Some(&gate), r, stream, Routes::DecisionOnly));
+            if let Err(e) = result {
+                eprintln!("tin hub: decision connection: {e}");
             }
         });
     }
@@ -217,11 +241,17 @@ fn trace_and_handle(server: &Server, msg: &mut Value, traceparent: Option<&str>,
 
 /// Serves one HTTP connection on any stream (tests).
 pub fn serve_connection(server: &Server, read: impl Read, writer: impl Write) -> std::io::Result<()> {
-    handle_connection(server, read, writer, Routes::All)
+    handle_connection(Some(server), server.gate(), read, writer, Routes::All)
 }
 
 /// HTTP/1.1 with keep-alive: one request after another on the same connection until the client closes.
-fn handle_connection(server: &Server, read: impl Read, mut writer: impl Write, routes: Routes) -> std::io::Result<()> {
+fn handle_connection(
+    server: Option<&Server>,
+    gate: Option<&crate::gate::Gate>,
+    read: impl Read,
+    mut writer: impl Write,
+    routes: Routes,
+) -> std::io::Result<()> {
     let mut reader = BufReader::new(read);
     loop {
         let Some(request_line) = read_capped_line(&mut reader)? else {
@@ -280,13 +310,16 @@ fn handle_connection(server: &Server, read: impl Read, mut writer: impl Write, r
             return Ok(());
         }
         match (method.as_str(), path) {
-            ("POST", "/approvals/decision") => match server.gate() {
-                Some(gate) => {
-                    let (code, reply) = gate.decide(&body);
-                    respond(&mut writer, code, reason(code), Some(&reply.to_string()))?
+            ("POST", "/approvals/decision") => {
+                let gate = gate.or_else(|| server.and_then(|s| s.gate()));
+                match gate {
+                    Some(gate) => {
+                        let (code, reply) = gate.decide(&body);
+                        respond(&mut writer, code, reason(code), Some(&reply.to_string()))?
+                    }
+                    None => respond(&mut writer, 404, "Not Found", None)?,
                 }
-                None => respond(&mut writer, 404, "Not Found", None)?,
-            },
+            }
             // A browser can reach this socket through `adb forward`: refuse other sites' pages (Origin, and Host for DNS
             // rebinding) and the no-preflight content types a cross-site form or fetch can send.
             ("POST", "/mcp") if origin.as_deref().is_some_and(|o| !origin_allowed(o)) || host.as_deref().is_some_and(|h| !host_allowed(h)) => {
@@ -297,12 +330,13 @@ fn handle_connection(server: &Server, read: impl Read, mut writer: impl Write, r
                 respond(&mut writer, 415, "Unsupported Media Type", None)?;
                 return Ok(());
             }
-            ("POST", "/mcp") => match serde_json::from_slice::<Value>(&body) {
-                Ok(mut msg) => match trace_and_handle(server, &mut msg, traceparent.as_deref(), run_id.as_deref()) {
+            ("POST", "/mcp") => match (server, serde_json::from_slice::<Value>(&body)) {
+                (Some(server), Ok(mut msg)) => match trace_and_handle(server, &mut msg, traceparent.as_deref(), run_id.as_deref()) {
                     Some(reply) => respond(&mut writer, 200, "OK", Some(&reply.to_string()))?,
                     None => respond(&mut writer, 202, "Accepted", None)?,
                 },
-                Err(e) => respond(&mut writer, 400, "Bad Request", Some(&parse_error(&e).to_string()))?,
+                (Some(_), Err(e)) => respond(&mut writer, 400, "Bad Request", Some(&parse_error(&e).to_string()))?,
+                (None, _) => respond(&mut writer, 404, "Not Found", None)?,
             },
             // No server-initiated stream and no sessions: GET and DELETE are not offered (allowed by the spec).
             (_, "/mcp") => respond(&mut writer, 405, "Method Not Allowed", None)?,
