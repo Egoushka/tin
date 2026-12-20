@@ -10,7 +10,7 @@ use crate::speech::{self, Speech};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
-use std::time::Instant;
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 pub const PROTOCOL_VERSION: &str = "2025-06-18";
 
@@ -194,6 +194,63 @@ impl Server {
         let mut t: Vec<Tool> = self.tools.read().unwrap().values().cloned().collect();
         t.sort_by(|a, b| a.name.cmp(&b.name));
         t
+    }
+
+    /// Device-agent catalog: policy-filtered tools with the minimal fields the hub needs to namespace and route them.
+    pub fn agent_tools(&self) -> Result<Vec<Value>, String> {
+        self.refresh()?;
+        let tools = self.tools();
+        Ok(tools
+            .iter()
+            .map(|t| {
+                let (description, input_schema) = match &t.source {
+                    Source::App(f) => (format!("{} (app: {}, function: {})", f.description, f.package, f.id), f.input_schema.clone()),
+                    Source::System(v) => (v.description.to_string(), v.input_schema()),
+                };
+                let decision = match t.decision {
+                    Decision::Allow => "allow",
+                    Decision::Approval => "approval",
+                    Decision::Refuse => "refuse",
+                    Decision::Deny => "deny",
+                };
+                json!({
+                    "name": t.name,
+                    "description": description,
+                    "inputSchema": input_schema,
+                    "read_only": t.decision == Decision::Allow,
+                    "decision": decision,
+                })
+            })
+            .collect())
+    }
+
+    /// Agent-mode call from the authenticated hub link. Reads run when the local policy allows them; writes require a
+    /// live hub lease naming this tool. Money is refused and unknown tools never reach the backend.
+    pub fn agent_call(&self, name: &str, args: &Value, lease: Option<&Value>) -> Value {
+        if self.tools.read().unwrap().is_empty()
+            && let Err(e) = self.refresh()
+        {
+            return tool_error(&e);
+        }
+        let Some(tool) = self.tools.read().unwrap().get(name).cloned() else {
+            return tool_error(&format!("unknown or not allowed tool: {name}"));
+        };
+        match tool.decision {
+            Decision::Allow => self.run(&tool, args),
+            Decision::Refuse => tool_error(&format!(
+                "refused: {} moves money, and tin never runs such functions, approval or not. Open the app yourself instead.",
+                tool.id()
+            )),
+            Decision::Deny => tool_error(&format!("unknown or not allowed tool: {name}")),
+            Decision::Approval => {
+                if !lease_covers(lease, name, tool.id()) {
+                    return tool_error(&format!(
+                        "approval required: {name} is not covered by a live lease from the hub, so this device does not run it"
+                    ));
+                }
+                self.run(&tool, args)
+            }
+        }
     }
 
     /// Handles one JSON-RPC message. `None` for notifications, which get no response.
@@ -531,6 +588,20 @@ impl Server {
             Err(e) => tool_error(&e),
         }
     }
+}
+
+fn lease_covers(lease: Option<&Value>, name: &str, id: &str) -> bool {
+    let Some(l) = lease else { return false };
+    let Some(lease_id) = l.get("id").and_then(Value::as_str).filter(|s| !s.is_empty()) else { return false };
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let expires = l.get("expires_at").and_then(Value::as_u64).unwrap_or(0);
+    if expires < now {
+        return false;
+    }
+    let _ = lease_id;
+    l.get("verbs")
+        .and_then(Value::as_array)
+        .is_some_and(|a| a.iter().filter_map(Value::as_str).any(|v| v == name || v == id))
 }
 
 fn tool_error(text: &str) -> Value {

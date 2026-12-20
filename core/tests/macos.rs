@@ -70,6 +70,14 @@ impl Backend for Mac {
             ("vm_stat", _) => synthetic("vm_stat.txt"),
             ("launchctl", ["list"]) => synthetic("launchctl.txt"),
             ("pbpaste", _) => "https://waymark.lab.hrabovskyi.online\n".into(),
+            ("screencapture", args) => {
+                let png = tin_core::marks::base64_decode("iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAEElEQVR4nGP4z8AARwzEcQCukw/x0F8jngAAAABJRU5ErkJggg==").unwrap();
+                std::fs::write(args.last().expect("screenshot path"), png).unwrap();
+                String::new()
+            }
+            ("osascript", args) if args.contains(&"JavaScript") => {
+                r#"{"app":"com.example.Counter","elements":[{"role":"AXWindow","label":"Counter","x":10,"y":20,"w":800,"h":600},{"role":"buttons","label":"Reset","x":100,"y":200,"w":80,"h":30},{"role":"buttons","label":"Start","x":200,"y":200,"w":80,"h":30},{"role":"textFields","label":"Count","x":100,"y":100,"w":200,"h":24}]}"#.into()
+            }
             _ => String::new(),
         })
     }
@@ -248,11 +256,11 @@ fn macos_plist_string_reads_top_level_keys() {
 // M3: Mac system tools.
 
 #[test]
-fn macos_registry_has_five_read_and_four_write_verbs() {
+fn macos_registry_has_seven_read_and_seven_write_verbs() {
     let read: Vec<&str> = VERBS.iter().filter(|v| v.read_only).map(|v| v.name).collect();
-    assert_eq!(read, ["memory", "processes", "stale_processes", "launch_agents", "clipboard_get"]);
+    assert_eq!(read, ["memory", "processes", "stale_processes", "launch_agents", "clipboard_get", "screenshot", "screen_marks"]);
     let write: Vec<&str> = VERBS.iter().filter(|v| !v.read_only).map(|v| v.name).collect();
-    assert_eq!(write, ["kill", "quit_app", "unload_agent", "clipboard_set"]);
+    assert_eq!(write, ["kill", "quit_app", "unload_agent", "clipboard_set", "click", "type_text", "key"]);
 }
 
 #[test]
@@ -427,6 +435,55 @@ fn macos_clipboard_reads_and_sets_after_a_tap() {
 }
 
 #[test]
+fn macos_screenshot_and_screen_marks_return_png_images() {
+    let (s, mac, inbox) = gated(Mac::default());
+    let raw = call(&s, "system__screenshot", json!({}));
+    let shot = data(&raw);
+    assert_eq!((shot["width"].as_u64(), shot["height"].as_u64()), (Some(4), Some(4)));
+    assert_eq!(raw["content"][1]["mimeType"], "image/png");
+    let bytes = tin_core::marks::base64_decode(raw["content"][1]["data"].as_str().unwrap()).unwrap();
+    assert_eq!(tin_core::marks::png_size(&bytes).unwrap(), (4, 4));
+    assert!(inbox.items.lock().unwrap().is_empty(), "reads never ask");
+    let shot_call = &mac.ran("screencapture")[0];
+    assert_eq!(&shot_call[..4], ["screencapture", "-x", "-t", "png"]);
+    assert!(!std::path::Path::new(&shot_call[4]).exists(), "the temporary screenshot is removed");
+
+    let raw = call(&s, "system__screen_marks", json!({}));
+    let marked = data(&raw);
+    assert_eq!(marked["app"], "com.example.Counter");
+    assert_eq!(marked["sparse"], false);
+    let marks = marked["marks"].as_array().unwrap();
+    assert_eq!(marks.len(), 4);
+    assert_eq!(marks[0]["bounds"], json!([10, 20, 810, 620]));
+    assert_eq!(marks[1]["label"], "Reset");
+    assert_eq!(marks[1]["x"], 140);
+    assert_eq!(marks[1]["y"], 215);
+    let image = tin_core::marks::base64_decode(raw["content"][1]["data"].as_str().unwrap()).unwrap();
+    assert_eq!(tin_core::marks::png_size(&image).unwrap(), (4, 4));
+    let ax_call = mac.ran("osascript").into_iter().find(|c| c.iter().any(|a| a == "JavaScript")).unwrap();
+    assert_eq!(&ax_call[..2], ["osascript", "-l"]);
+}
+
+#[test]
+fn macos_input_verbs_wait_and_pass_text_as_argv() {
+    let (s, mac, inbox) = gated(Mac::default());
+    let (id, caller) = held(&s, &inbox, "system__click", json!({ "x": 120, "y": 340 }));
+    assert_eq!(inbox.nth(0)["title"], "tin: click at (120, 340)");
+    assert!(mac.ran("osascript").is_empty(), "nothing clicks before the decision");
+    s.gate().unwrap().decide(&signed(&id, "run"));
+    let r = caller.join().unwrap();
+    assert_eq!(r["isError"], false, "{r}");
+    assert_eq!(mac.ran("osascript"), [vec!["osascript", "-e", "tell application \"System Events\" to click at {120, 340}"]]);
+
+    let evil = "hi \" & (do shell script \"id\") & \"";
+    let argv = macos::verb("type_text").unwrap().argv(&json!({ "text": evil })).unwrap();
+    assert_eq!(&argv[..2], ["osascript", "-e"]);
+    assert_eq!(argv.last().unwrap(), evil, "text never enters the AppleScript");
+    let argv = macos::verb("key").unwrap().argv(&json!({ "keycode": 53, "modifiers": ["cmd", "shift"] })).unwrap();
+    assert_eq!(argv, ["osascript", "-e", "tell application \"System Events\" to key code 53 using {command down, shift down}"]);
+}
+
+#[test]
 fn macos_bad_arguments_fail_before_anyone_is_asked() {
     let (s, mac, inbox) = gated(Mac::default());
     let bad = [
@@ -443,6 +500,21 @@ fn macos_bad_arguments_fail_before_anyone_is_asked() {
         ("system__clipboard_set", json!({ "text": 42 })),
         ("system__clipboard_set", json!({ "text": "a\u{0}b" })),
         ("system__clipboard_set", json!({ "text": "x".repeat(macos::MAX_CLIPBOARD_TEXT + 1) })),
+        ("system__click", json!({ "x": 10 })),
+        ("system__click", json!({ "x": -1, "y": 5 })),
+        ("system__click", json!({ "x": "10", "y": 5 })),
+        ("system__click", json!({ "x": 100_001, "y": 5 })),
+        ("system__type_text", json!({})),
+        ("system__type_text", json!({ "text": 7 })),
+        ("system__type_text", json!({ "text": "a\u{0}b" })),
+        ("system__type_text", json!({ "text": "x".repeat(macos::MAX_TYPE_TEXT + 1) })),
+        ("system__key", json!({})),
+        ("system__key", json!({ "keycode": 128 })),
+        ("system__key", json!({ "keycode": -1 })),
+        ("system__key", json!({ "keycode": 53, "modifiers": "cmd" })),
+        ("system__key", json!({ "keycode": 53, "modifiers": ["super"] })),
+        ("system__key", json!({ "keycode": 53, "modifiers": ["cmd", "cmd"] })),
+        ("system__key", json!({ "keycode": 53, "modifiers": ["cmd", "shift", "alt", "ctrl", "cmd"] })),
     ];
     for (tool, args) in bad {
         let r = call(&s, tool, args.clone());

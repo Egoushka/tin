@@ -16,6 +16,12 @@ const USAGE: &str = "usage:
   tin probe [--socket NAME]                             GET /health over the socket, print the status
   tin shortcut BUNDLE_ID INTENT [--out DIR]             macOS: write the signed shortcut that runs one App Intent;
                                                         open it once to add it to Shortcuts
+  tin hub --listen ADDR --token-file FILE [--policy FILE]
+                                                        one MCP endpoint for connected phone/Mac agents; routes
+                                                        phone__* and mac__* tools, holds writes for approvals, grants
+                                                        short control leases (lease__request)
+  tin agent --hub ADDR --device NAME --token-file FILE [--policy FILE]
+                                                        connect this device's policy-filtered tools outbound to a hub
 
 every command takes --platform android|macos (default: the one tin was built for).
 defaults: --socket tin, --policy /data/local/tmp/tin/policy.toml on Android, ~/.config/tin/policy.toml on macOS
@@ -103,12 +109,62 @@ fn main() {
             Ok(())
         }
         Some("probe") => transport::probe(&socket).map(|code| println!("{code}")),
+        Some("hub") => (|| -> Result<(), String> {
+            let token = read_token(&value("--token-file", ""))?;
+            let (policy, _) = load_policy(&policy_path)?;
+            let callback = policy.approvals.as_ref().and_then(|a| a.callback_listen.clone());
+            let gate = match &policy.approvals {
+                Some(a) => match tin_core::gate::build(a)? {
+                    Built::On(g) => Some(Arc::new(g)),
+                    Built::Off(reason) => {
+                        eprintln!("tin hub: approvals gate is off: {reason}");
+                        None
+                    }
+                },
+                None => None,
+            };
+            let hub = Arc::new(tin_core::hub::Hub::new(policy, token, gate.clone()));
+            if let (Some(addr), Some(g)) = (callback, gate) {
+                let listener = std::net::TcpListener::bind(&addr).map_err(|e| format!("bind {addr}: {e}"))?;
+                eprintln!("tin hub: approvals callback on {addr}");
+                std::thread::spawn(move || tin_core::transport::serve_gate_decisions(g, listener));
+            }
+            let bound = hub.listen(&value("--listen", "127.0.0.1:8787"))?;
+            eprintln!("tin hub {}: listening on {bound}, policy {policy_path}", env!("CARGO_PKG_VERSION"));
+            loop {
+                std::thread::park();
+            }
+        })(),
+        Some("agent") => (|| -> Result<(), String> {
+            let hub_addr = value("--hub", "");
+            if hub_addr.is_empty() {
+                return Err("agent: --hub HOST:PORT is required".into());
+            }
+            let default_device = if platform == "macos" { "mac" } else { "phone" };
+            let device = value("--device", default_device);
+            let token = read_token(&value("--token-file", ""))?;
+            load_policy(&policy_path).and_then(|(policy, _)| {
+                let server = Arc::new(Server::new(backend()?, policy));
+                tin_core::agent::serve_forever(server, device, hub_addr, token)
+            })
+        })(),
         _ => Err(USAGE.to_string()),
     };
     if let Err(e) = result {
         eprintln!("tin: {e}");
         std::process::exit(1);
     }
+}
+
+fn read_token(path: &str) -> Result<String, String> {
+    if path.is_empty() {
+        return Err("--token-file is required".into());
+    }
+    let token = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?.trim().to_string();
+    if token.is_empty() {
+        return Err(format!("{path}: token file is empty"));
+    }
+    Ok(token)
 }
 
 fn load_policy(path: &str) -> Result<(Policy, PolicySource), String> {
