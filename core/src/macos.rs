@@ -433,7 +433,17 @@ impl Backend for MacBackend {
 
 // System verbs.
 
-pub const VERBS: &[Verb] = &[MEMORY, PROCESSES, STALE_PROCESSES, LAUNCH_AGENTS, KILL, QUIT_APP, UNLOAD_AGENT];
+pub const VERBS: &[Verb] = &[
+    MEMORY,
+    PROCESSES,
+    STALE_PROCESSES,
+    LAUNCH_AGENTS,
+    KILL,
+    QUIT_APP,
+    UNLOAD_AGENT,
+    CLIPBOARD_GET,
+    CLIPBOARD_SET,
+];
 
 pub fn verb(name: &str) -> Option<&'static Verb> {
     VERBS.iter().find(|v| v.name == name)
@@ -633,6 +643,66 @@ const UNLOAD_AGENT: Verb = Verb {
         },
         describe: |args, _| format!("unload launchd agent {}", arg_text(args, "label")),
         exec: exec_plain,
+    },
+};
+
+const CLIPBOARD_GET: Verb = Verb {
+    name: "clipboard_get",
+    read_only: true,
+    description: "Read the text on the Mac clipboard (plain text only; empty when the clipboard holds no text).",
+    schema: || object(json!({}), &[]),
+    action: Action::Read {
+        run: |_, shell| {
+            let text = sh(shell, &["pbpaste"])?;
+            Ok(json!({ "text": text }))
+        },
+    },
+};
+
+/// Longest clipboard write accepted, in characters. Keeps one tool call from sending an unbounded argv.
+pub const MAX_CLIPBOARD_TEXT: usize = 100_000;
+
+const CLIPBOARD_SET: Verb = Verb {
+    name: "clipboard_set",
+    read_only: false,
+    description: "Put plain text on the Mac clipboard. The text is passed as an AppleScript argument, never through a shell.",
+    schema: || {
+        object(
+            json!({
+                "text": { "type": "string", "maxLength": MAX_CLIPBOARD_TEXT, "description": "the plain text to put on the clipboard" }
+            }),
+            &["text"],
+        )
+    },
+    action: Action::Write {
+        argv: |args| {
+            let text = args.get("text").and_then(Value::as_str).ok_or("text: a string is required")?;
+            if text.chars().count() > MAX_CLIPBOARD_TEXT {
+                return Err(format!("text: at most {MAX_CLIPBOARD_TEXT} characters"));
+            }
+            if text.contains('\0') {
+                return Err("text: contains a NUL character".into());
+            }
+            Ok(vec![
+                "osascript".into(),
+                "-e".into(),
+                "on run argv".into(),
+                "-e".into(),
+                "set the clipboard to item 1 of argv".into(),
+                "-e".into(),
+                "end run".into(),
+                "--".into(),
+                text.to_string(),
+            ])
+        },
+        describe: |args, _| {
+            let n = args.get("text").and_then(Value::as_str).map_or(0, |s| s.chars().count());
+            format!("set the clipboard to {n} characters")
+        },
+        exec: |argv, _, shell| {
+            shell(&argv[0], &argv[1..])?;
+            Ok(json!({ "ok": true }))
+        },
     },
 };
 

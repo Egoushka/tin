@@ -133,7 +133,8 @@ On a Mac the same core serves a second backend:
   Intent parameters are not passed yet.
 - Mac system tools: `system__memory` (RAM, pressure, swap), `system__processes` (top by resident memory),
   `system__stale_processes` (leftover MSBuild nodes, VBCSCompiler, vstest and test hosts; above a swap threshold it
-  proposes kills), `system__launch_agents`, and the held write verbs `system__kill` (checks the process start time
+  proposes kills), `system__launch_agents`, the held writes `system__clipboard_set` and the read
+  `system__clipboard_get`, plus the held write verbs `system__kill` (checks the process start time
   again, so a reused pid is never killed), `system__quit_app` and `system__unload_agent` (never `com.apple.`).
 - Speech to text on the phone (opt-in): `speech__transcribe` records until you stop talking and returns the text,
   recognised offline by Parakeet-tdt-0.6b-v3 (Ukrainian and English); a push-to-talk notification button and Quick

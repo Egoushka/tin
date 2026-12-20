@@ -69,6 +69,7 @@ impl Backend for Mac {
             ("sysctl", _) => synthetic("sysctl.txt"),
             ("vm_stat", _) => synthetic("vm_stat.txt"),
             ("launchctl", ["list"]) => synthetic("launchctl.txt"),
+            ("pbpaste", _) => "https://waymark.lab.hrabovskyi.online\n".into(),
             _ => String::new(),
         })
     }
@@ -145,7 +146,7 @@ fn macos_tools_list_names_notes_and_instructions() {
     let r = s.handle(&json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" })).unwrap();
     let tools = r["result"]["tools"].as_array().unwrap();
     let names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
-    assert_eq!(tools.len(), VERBS.len() + 2 + 2, "7 verbs, 2 intents the policy names, approval__wait, tin__doctor: {names:?}");
+    assert_eq!(tools.len(), VERBS.len() + 2 + 2, "9 verbs, 2 intents the policy names, approval__wait, tin__doctor: {names:?}");
     let count = tools.iter().find(|t| t["name"] == "example_Counter__GetCountIntent").unwrap();
     assert!(!count["description"].as_str().unwrap().contains("approvals app"), "marked read-only in the policy");
     let open = tools.iter().find(|t| t["name"] == "example_Counter__OpenThingIntent").unwrap();
@@ -247,11 +248,11 @@ fn macos_plist_string_reads_top_level_keys() {
 // M3: Mac system tools.
 
 #[test]
-fn macos_registry_has_four_read_and_three_write_verbs() {
+fn macos_registry_has_five_read_and_four_write_verbs() {
     let read: Vec<&str> = VERBS.iter().filter(|v| v.read_only).map(|v| v.name).collect();
-    assert_eq!(read, ["memory", "processes", "stale_processes", "launch_agents"]);
+    assert_eq!(read, ["memory", "processes", "stale_processes", "launch_agents", "clipboard_get"]);
     let write: Vec<&str> = VERBS.iter().filter(|v| !v.read_only).map(|v| v.name).collect();
-    assert_eq!(write, ["kill", "quit_app", "unload_agent"]);
+    assert_eq!(write, ["kill", "quit_app", "unload_agent", "clipboard_set"]);
 }
 
 #[test]
@@ -405,6 +406,27 @@ fn macos_quit_app_and_unload_agent_run_after_a_tap() {
 }
 
 #[test]
+fn macos_clipboard_reads_and_sets_after_a_tap() {
+    let (s, mac, inbox) = gated(Mac::default());
+    let got = data(&call(&s, "system__clipboard_get", json!({})));
+    assert_eq!(got["text"], "https://waymark.lab.hrabovskyi.online\n");
+    assert!(inbox.items.lock().unwrap().is_empty(), "reads never ask");
+
+    let url = "https://waymark.lab.hrabovskyi.online";
+    let (id, caller) = held(&s, &inbox, "system__clipboard_set", json!({ "text": url }));
+    let item = inbox.nth(0);
+    assert_eq!(item["title"], format!("tin: set the clipboard to {} characters", url.chars().count()));
+    assert!(mac.ran("osascript").is_empty(), "nothing is set before the decision");
+    assert_eq!(s.gate().unwrap().decide(&signed(&id, "run")).0, 200);
+    let r = caller.join().unwrap();
+    assert_eq!(r["isError"], false, "{r}");
+    assert_eq!(
+        mac.ran("osascript"),
+        [vec!["osascript", "-e", "on run argv", "-e", "set the clipboard to item 1 of argv", "-e", "end run", "--", url]]
+    );
+}
+
+#[test]
 fn macos_bad_arguments_fail_before_anyone_is_asked() {
     let (s, mac, inbox) = gated(Mac::default());
     let bad = [
@@ -417,6 +439,10 @@ fn macos_bad_arguments_fail_before_anyone_is_asked() {
         ("system__kill", json!({ "pid": 2001 })),
         ("system__kill", json!({ "pid": 2001, "started": "$(id)" })),
         ("system__kill", json!({ "pid": 2001, "started": "Sun Nov 1 07:00:00 2026", "signal": "HUP" })),
+        ("system__clipboard_set", json!({})),
+        ("system__clipboard_set", json!({ "text": 42 })),
+        ("system__clipboard_set", json!({ "text": "a\u{0}b" })),
+        ("system__clipboard_set", json!({ "text": "x".repeat(macos::MAX_CLIPBOARD_TEXT + 1) })),
     ];
     for (tool, args) in bad {
         let r = call(&s, tool, args.clone());

@@ -48,6 +48,8 @@ A write verb is held until you tap Run in the approvals app.
 | `kill` | write | Send TERM, INT or KILL. It checks the process start time, so a reused pid is never killed. |
 | `quit_app` | write | Ask an app to quit by bundle id. |
 | `unload_agent` | write | Unload a launchd agent of this user. Never an Apple agent. |
+| `clipboard_get` | read | Read the Mac clipboard as plain text (empty when it holds no text). |
+| `clipboard_set` | write | Put plain text on the Mac clipboard (up to 100,000 characters). |
 
 ## Speech tools
 
