@@ -142,7 +142,14 @@ impl DeviceConn {
             self.pending.lock().unwrap().remove(&id);
             return Err(e);
         }
-        match rx.recv_timeout(REQUEST_TIMEOUT) {
+        // A held Presence prompt can wait up to 300 s; everything else gets the short device timeout.
+        let timeout = if method == "call" && extra.get("tool").and_then(Value::as_str) == Some("presence__wait") {
+            let secs = extra.pointer("/args/seconds").and_then(Value::as_u64).unwrap_or(30).min(300);
+            Duration::from_secs(secs + 5)
+        } else {
+            REQUEST_TIMEOUT
+        };
+        match rx.recv_timeout(timeout) {
             Ok(reply) => reply,
             Err(_) => {
                 self.pending.lock().unwrap().remove(&id);

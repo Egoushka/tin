@@ -17,6 +17,7 @@ You run an MCP client (a coding agent, a chat client) on a computer. You want it
 - **Android system tools.** Notifications, usage, the foreground app, screen text, a screenshot with numbered boxes, battery and connectivity, plus write verbs such as `tap`, `swipe`, `type_text`, `key`, `launch` and `settings_put`. See [Tools](tools.md).
 - **macOS App Intents and system tools.** The intents that installed apps publish become tools, next to memory, process and launch-agent tools.
 - **Speech to text on the phone** (off by default): `speech__transcribe` and `speech__push_to_talk`.
+- **Presence on the phone** (off by default): `presence__show` renders presets or small templates with the Living Bento palette; `presence__wait` holds a prompt until the owner taps, chooses or answers by voice.
 
 ## How it works
 

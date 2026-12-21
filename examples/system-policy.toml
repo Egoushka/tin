@@ -37,6 +37,10 @@ function = "key"
 package = "system"
 function = "tap_mark"
 
+# Presence v1 (renderer in the tin app): typed presets, templates and prompts. Off unless enabled.
+# [presence]
+# enabled = true
+
 [notifications]               # one-time codes in notifications are masked as [code]; list apps that may show them
 # show_codes = ["com.example.app"]
 

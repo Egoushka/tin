@@ -68,6 +68,7 @@ pub fn run(i: &Inputs) -> Report {
         config.push(("[approvals] callback_listen", a.callback_listen.is_some()));
     }
     config.push(("[speech] enabled", p.speech.enabled));
+    config.push(("[presence] enabled", p.presence.enabled));
     config.push(("[notifications] show_codes", !p.notifications.show_codes.is_empty()));
     config.push(("[telemetry]", p.telemetry.is_some()));
     config.push(("[hub]", p.hub.is_some()));

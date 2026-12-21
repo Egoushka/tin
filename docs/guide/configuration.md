@@ -1,6 +1,6 @@
 ---
 title: "Configuration"
-description: "Every tin command, flag and policy key: allow rules, the approvals table, telemetry, notifications and speech."
+description: "Every tin command, flag and policy key: allow rules, the approvals table, telemetry, notifications, speech and Presence."
 order: 20
 section: "Reference"
 ---
@@ -136,10 +136,25 @@ enabled = true
 
 Lists the speech tools. Default `false`, because an agent with them can switch on the microphone. The phone also needs the model pushed with `./scripts/speech-push-model.sh` and the mic permission granted in the tin app.
 
+## Presence
+
+```toml title="policy.toml"
+[presence]
+enabled = true
+```
+
+Lists the `presence__*` tools: presets, templates and prompts rendered by the tin app. Default `false`.
+
+`tin serve` and `tin agent` share one Presence state on the abstract socket `@tin-presence`; the app polls the
+render plan and sends owner answers through `TinService` (a Shizuku binder), so another app cannot answer a prompt
+and no MCP tool can forge an owner event. Reduced motion, DND and dark/light are read on every poll and applied live:
+reduced motion makes transitions instant and disables haptics, DND suppresses `ambient`/`signal` presences while
+keeping prompts static and silent, and the renderer uses the Living Bento palette in light or dark.
+
 ## Sample policies
 
 | File | Holds |
 |---|---|
 | [examples/demo-policy.toml](../../examples/demo-policy.toml) | One alarm that needs approval, one read-only function, one money function that stays refused. |
-| [examples/system-policy.toml](../../examples/system-policy.toml) | The read tools, two write verbs and the `[approvals]` table. |
+| [examples/system-policy.toml](../../examples/system-policy.toml) | The read tools, two write verbs, an optional `[presence]` table and the `[approvals]` table. |
 | [examples/macos-policy.toml](../../examples/macos-policy.toml) | The Mac read tools, the held write verbs and one intent. |

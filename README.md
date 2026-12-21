@@ -139,6 +139,10 @@ On a Mac the same core serves a second backend:
 - Speech to text on the phone (opt-in): `speech__transcribe` records until you stop talking and returns the text,
   recognised offline by Parakeet-tdt-0.6b-v3 (Ukrainian and English); a push-to-talk notification button and Quick
   Settings tile keep transcripts for `speech__push_to_talk`. See [Speech](#speech).
+- Presence on the phone (opt-in): `presence__show` sends a typed preset, template or prompt to the tin app, which
+  renders it with the Living Bento palette and respects reduced motion, DND and dark/light live; `presence__wait`
+  holds a prompt until the owner taps, chooses or answers by voice and returns `{action, value}`. See
+  [Presence](#presence).
 
 ## What it does not do
 
@@ -208,6 +212,17 @@ Mac benchmark on FLEURS (`bench/run-all.sh` fetches the data and models and writ
 reaches 9.6% WER on all 750 Ukrainian test clips at 0.11× real time on 4 CPU threads. Phone numbers are pending:
 `uv run scripts/speech-check.py` measures them once the Pixel is set up.
 
+## Presence
+
+Add `[presence]` / `enabled = true` to the policy. The core keeps a bounded state and event log; `tin serve` and
+`tin agent` share it over `@tin-presence`, and the app's `PresenceClient` polls a pure render plan through the
+Shizuku service and draws it in `PresenceView` (presets `thinking`, `listening`, `done`, `needs_you`, `wait`,
+`celebrate`, `error`, or a parameterized template). Reduced motion makes transitions instant and disables haptics;
+DND suppresses ambient and signal presences while keeping prompts static and silent; dark/light picks the palette
+on every poll. Owner answers (`tap`, `choose`, `voice`) travel back through the app's socket bridge, never through
+an MCP tool, and are logged (`presence__events`). Through the hub the tools are `phone__presence__*`; writes need
+an approval or a lease. Custom scene DSL is M4.
+
 ## Docs
 
 - [hrabovskyi.online/projects/tin/docs/](https://hrabovskyi.online/projects/tin/docs/): install, configuration and troubleshooting (source: [docs/guide](docs/guide)).
@@ -225,6 +240,8 @@ reaches 9.6% WER on all 750 Ukrainian test clips at 0.11× real time on 4 CPU th
 - [examples/macos-policy.toml](examples/macos-policy.toml): the Mac read tools, the held write verbs and one intent,
   for `scripts/mac-check.py`.
 - [docs/specs/2026-11-01-speech.md](docs/specs/2026-11-01-speech.md): speech design, checks S1–S8.
+- [docs/specs/2026-12-20-device-fabric.md](docs/specs/2026-12-20-device-fabric.md): one device fabric, hub and Presence
+  design, checks M0–M4.
 - [bench/run-all.sh](bench/run-all.sh): reproduces the Parakeet vs Whisper benchmark on FLEURS uk/en.
 - [AGENTS.md](AGENTS.md): build and test commands, rules for changing the code.
 

@@ -54,7 +54,14 @@ fn main() {
         Some("serve") => load_policy(&policy_path).and_then(|(policy, source)| {
             let approvals = policy.approvals.clone();
             let telemetry = policy.telemetry.clone();
+            let presence_enabled = policy.presence.enabled;
             let mut server = Server::new(backend()?, policy).with_policy_source(source);
+            if presence_enabled {
+                match tin_core::presence::endpoint(&tin_core::presence::default_socket()) {
+                    Ok(handle) => server = server.with_presence(handle),
+                    Err(e) => eprintln!("tin: presence socket is unavailable, keeping it local: {e}"),
+                }
+            }
             if let Some(t) = &telemetry {
                 match tin_core::telemetry::OtlpSink::new(&t.otlp_url, &t.service_name) {
                     Ok(sink) => server = server.with_telemetry(Arc::new(sink)),
@@ -155,7 +162,15 @@ fn main() {
                 .unwrap_or_else(|| default_device.to_string());
             let token = read_token(&token_file)?;
             let control_socket = value_opt("--control-socket").unwrap_or_else(|| tin_core::agent::CONTROL_SOCKET.to_string());
-            let server = Arc::new(Server::new(backend()?, policy));
+            let presence_enabled = policy.presence.enabled;
+            let mut server = Server::new(backend()?, policy);
+            if presence_enabled {
+                match tin_core::presence::endpoint(&tin_core::presence::default_socket()) {
+                    Ok(handle) => server = server.with_presence(handle),
+                    Err(e) => eprintln!("tin agent: presence socket is unavailable, keeping it local: {e}"),
+                }
+            }
+            let server = Arc::new(server);
             tin_core::agent::serve_forever(server, device, hub_addr, token, Some(control_socket))
         })(),
         Some("stop") => {

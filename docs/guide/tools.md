@@ -1,11 +1,11 @@
 ---
 title: "Tools"
-description: "The tools tin serves: its own helpers, the Android and macOS system tools, speech tools, and how app functions are named."
+description: "The tools tin serves: its own helpers, the Android and macOS system tools, speech and Presence tools, and how app functions are named."
 order: 21
 section: "Reference"
 ---
 
-Which of these an agent sees depends on the policy. `tin list --all` prints them all with the verdict for your policy. Every tool name below is defined in [core/src/system.rs](../../core/src/system.rs), [core/src/macos.rs](../../core/src/macos.rs), [core/src/speech.rs](../../core/src/speech.rs) or [core/src/mcp.rs](../../core/src/mcp.rs).
+Which of these an agent sees depends on the policy. `tin list --all` prints them all with the verdict for your policy. Every tool name below is defined in [core/src/system.rs](../../core/src/system.rs), [core/src/macos.rs](../../core/src/macos.rs), [core/src/speech.rs](../../core/src/speech.rs), [core/src/presence.rs](../../core/src/presence.rs) or [core/src/mcp.rs](../../core/src/mcp.rs).
 
 ## Helpers
 
@@ -62,6 +62,24 @@ Listed only with `[speech] enabled = true`.
 |---|---|
 | `speech__transcribe` | Records until the speaker stops, or `seconds` (1 to 60, default 8) pass, and returns the text. |
 | `speech__push_to_talk` | Returns what the owner said with the push-to-talk button. Pass `since_id` to get only newer ones. |
+
+## Presence tools
+
+Listed only with `[presence] enabled = true`. Presence is a typed channel to the phone: the app renders the plan
+with the Living Bento palette and respects reduced motion, Do Not Disturb and dark/light live. Prompts hold until
+the owner answers.
+
+| Tool | What it does |
+|---|---|
+| `presence__show` | Show a preset (`thinking`, `listening`, `done`, `needs_you`, `wait`, `celebrate`, `error`) or a small template (`shape`, `text`, `accent`, `duration_ms`, `loop`, `haptics`). `energy` is `ambient`, `signal` or `prompt`; `reply` adds tap/voice/choose actions. |
+| `presence__update` | Change the `data`, `text` or `lifetime` of an active presence by `id`. |
+| `presence__dismiss` | Dismiss one presence by `id`, or every active presence when `id` is omitted or `"*"`. |
+| `presence__events` | Read the bounded event log (`shown`, `updated`, `answered`, `dismissed`, `expired`) newer than `since`. |
+| `presence__wait` | Wait for a prompt's owner answer and return `{action, value}`, or `dismissed`/`expired`/`pending`. |
+
+Through the hub the tools are namespaced like other device tools (`phone__presence__show`); the hub policy must
+allow them, and writes (`show`/`update`/`dismiss`) need an approval or a control lease. Owner answers never come
+from MCP: the app sends events over the local `@tin-presence` state host through the Shizuku bridge.
 
 ## App functions and App Intents
 

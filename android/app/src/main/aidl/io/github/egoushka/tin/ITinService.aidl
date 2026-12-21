@@ -12,4 +12,7 @@ interface ITinService {
 
     // Stop the device agent's active control leases locally.
     void stopControl() = 3;
+
+    // One JSON line to the shared @tin-presence state host (poll state, send an owner event).
+    String presenceRequest(String line) = 4;
 }

@@ -6,12 +6,13 @@
   `mcp.rs` (protocol 2025-06-18), `backend.rs` (`cmd app_function`, shell argv), `transport.rs` (stdio, HTTP on
   `@tin`, the decision-only TCP listener), `system.rs` (the `Verb` type and the Android verbs: each verb's schema, argv, describe and run sit in one definition, no wildcard arms; their dump parsers),
   `gate.rs` (held calls, the approvals client, decision signatures), `macos.rs` (the macOS backend: actionsdata →
-  tools, the shortcut writer, Mac verbs defined the same way, and their parsers), `speech.rs` (speech tools, a client of `@tin-speech`).
+  tools, the shortcut writer, Mac verbs defined the same way, and their parsers), `speech.rs` (speech tools, a client of `@tin-speech`), `presence.rs` (Presence state, presets/templates, prompts, event log, render plans and `@tin-presence`).
   `marks.rs` (`system__screen_marks` / `system__tap_mark`: numbered boxes drawn on a screenshot, a grid when the tree is sparse; uses the `png` crate).
   `telemetry.rs` (one OTLP span per tool call, `[telemetry]` in the policy; no args or results in spans).
 - `android/app`: Kotlin host app `io.github.egoushka.tin`; `TinService` is the Shizuku user service, runs
   `tin serve` and (when the policy has `[hub]`) `tin agent`, `SpeechBridge` serves `@tin-speech` inside it,
-  `SpeechService` owns the mic and the model in the app process.
+  `PresenceBridge` forwards the app's renderer to `@tin-presence`, `PresenceClient` polls render plans,
+  `PresenceView` draws them; `SpeechService` owns the mic and the model in the app process.
 - `android/speech`: speech library (no tin dependency): VAD + Parakeet through sherpa-onnx, push-to-talk, protocol.
   Its build downloads the sherpa-onnx AAR (pinned by SHA-256) into `android/speech/libs/`.
 - `bench/`: speech benchmark on the Mac (`run-all.sh`, results in `bench/results.md`).
@@ -30,6 +31,7 @@
   --read`, `--bench 20`, `--write` (needs taps), `--bank` (a banking app open), `--listen`; `--callback URL` from the box.
 - Mac checks: `cargo build`, then `uv run scripts/mac-check.py --count --read`; `--bench 20` after the Week Number
   shortcut is added. `ps` and `shortcuts` need to run outside a sandbox.
+- Presence: `cargo test --test presence` and `cargo test --test fabric` (synthetic devices, no phone); Android compile covers the renderer/bridge.
 - Speech: `cd android && ./gradlew :speech:testDebugUnitTest` (no phone). On the phone: `[speech] enabled = true` in
   the policy, `./scripts/speech-push-model.sh`, open tin, then `uv run scripts/speech-check.py` (S7) and
   `--mic 5` (S8). Both scripts exit 2 with "no device" when no phone is attached.
@@ -76,6 +78,9 @@
   `file` is a bare `.wav` name; keep the two rules the same.
 - The app must declare `implementation(files("../speech/libs/sherpa-onnx-<v>.aar"))`: a library module cannot carry a
   local AAR, so `:speech` only compiles against its classes.
+- Presence is off unless `[presence] enabled = true`; owner answers come only from the local `@tin-presence`
+  bridge (uid-checked), never an MCP tool; render plans apply reduced motion, DND and dark/light on every state
+  poll; keep the presets/templates bounded and no arbitrary JS.
 - Error text goes through `redact::redact` (in `tool_error`) before it reaches the model: one-time codes, `key=value`
   secrets, bearer tokens and long opaque tokens are masked. Successful output is not redacted.
 - `tin__doctor` is the one tool the policy cannot hide. It reports setup health only (policy found, rule typos,

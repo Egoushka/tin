@@ -28,6 +28,8 @@ pub struct Policy {
     #[serde(default)]
     pub speech: SpeechPolicy,
     #[serde(default)]
+    pub presence: PresencePolicy,
+    #[serde(default)]
     pub notifications: NotificationsPolicy,
     pub telemetry: Option<TelemetryPolicy>,
     #[serde(default)]
@@ -73,6 +75,15 @@ pub struct NotificationsPolicy {
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SpeechPolicy {
+    #[serde(default)]
+    pub enabled: bool,
+}
+
+/// `[presence] enabled = true` lists the Presence tools: typed presets and templates shown on the phone, with
+/// prompts that wait for the owner's tap, choice or voice answer. Off by default, like speech.
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PresencePolicy {
     #[serde(default)]
     pub enabled: bool,
 }

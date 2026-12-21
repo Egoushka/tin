@@ -435,3 +435,63 @@ fn fabric_hub_rejects_bad_token() {
     let names = tool_names(&hub);
     assert!(!names.iter().any(|n| n.starts_with("other__")), "refused device never listed: {names:?}");
 }
+
+const PRESENCE_HUB_POLICY: &str = r#"
+[[allow]]
+package = "phone"
+function = "presence__show"
+
+[[allow]]
+package = "phone"
+function = "presence__events"
+"#;
+
+const PRESENCE_DEVICE_POLICY: &str = r#"
+[presence]
+enabled = true
+
+[[allow]]
+package = "system"
+function = "battery"
+"#;
+
+#[test]
+fn fabric_presence_tools_route_and_writes_need_a_lease() {
+    let (hub, inbox, gate) = hub(PRESENCE_HUB_POLICY);
+    let addr = hub.listen("127.0.0.1:0").unwrap();
+    let _phone = spawn_phone_agent("phone", addr, TOKEN, PRESENCE_DEVICE_POLICY, None);
+    let names = wait_tools(&hub, &["phone__presence__show", "phone__presence__events"]);
+    assert!(names.contains(&"phone__presence__show".to_string()), "{names:?}");
+    assert!(names.contains(&"phone__presence__events".to_string()), "{names:?}");
+    assert!(!names.contains(&"phone__presence__dismiss".to_string()), "only hub-policy names are exposed: {names:?}");
+
+    // Reads run at once; the device policy enables Presence, so the event log is available.
+    let r = call(&hub, "phone__presence__events", json!({}));
+    assert_eq!(r["isError"], false, "{r}");
+    let log: Value = serde_json::from_str(text(&r)).unwrap();
+    assert!(log["events"].as_array().unwrap().is_empty());
+    assert!(inbox.items.lock().unwrap().is_empty(), "reads never ask");
+
+    // A show is a write: one lease approval covers it, then the event log on the phone has it.
+    let r = call(&hub, "lease__request", json!({ "device": "phone", "verbs": ["phone__presence__show"], "seconds": 60 }));
+    let ticket = r["structuredContent"]["ticket"].as_str().unwrap().to_string();
+    assert_eq!(inbox.nth(0)["title"], "tin: allow phone to run phone__presence__show");
+    assert_eq!(gate.decide(&signed(&ticket, "run")).0, 200);
+    let r = call(&hub, "approval__wait", json!({ "ticket": ticket }));
+    assert_eq!(r["isError"], false, "{r}");
+    assert_eq!(r["structuredContent"]["status"], "granted", "{r}");
+    let lease = r["structuredContent"]["lease"].as_str().unwrap().to_string();
+
+    let r = call(&hub, "phone__presence__show", json!({ "intent": "thinking", "lifetime": 30 }));
+    assert_eq!(r["isError"], false, "{r}");
+    let shown: Value = serde_json::from_str(text(&r)).unwrap();
+    assert_eq!(shown["intent"], "thinking");
+    assert_eq!(shown["status"], "shown");
+
+    let r = call(&hub, "phone__presence__events", json!({}));
+    let log: Value = serde_json::from_str(text(&r)).unwrap();
+    assert_eq!(log["events"][0]["kind"], "shown");
+    assert_eq!(log["events"][0]["intent"], "thinking");
+    let revoked = call(&hub, "lease__revoke", json!({ "lease": lease }));
+    assert_eq!(revoked["structuredContent"]["ok"], true, "{revoked}");
+}

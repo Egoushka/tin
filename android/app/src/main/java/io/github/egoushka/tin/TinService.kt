@@ -1,6 +1,7 @@
 package io.github.egoushka.tin
 
 import android.content.Context
+import android.os.Binder
 import android.os.IBinder
 import android.system.Os
 import android.util.Log
@@ -21,6 +22,7 @@ class TinService(private val context: Context) : ITinService.Stub() {
     @Volatile private var starts = 0
     @Volatile private var agentStarts = 0
     private val speech = SpeechBridge()
+    private val presence = PresenceBridge()
 
     init {
         thread(name = "tin-supervisor", isDaemon = true) { supervise() }
@@ -125,6 +127,15 @@ class TinService(private val context: Context) : ITinService.Stub() {
 
     override fun setSpeech(binder: IBinder?) = speech.set(binder)
 
+    override fun presenceRequest(line: String): String {
+        val uid = Binder.getCallingUid()
+        val own = context.applicationInfo.uid
+        if (uid != 0 && uid != SHELL_UID && uid != own) {
+            return """{"ok":false,"error":"caller uid $uid refused"}"""
+        }
+        return presence.request(line)
+    }
+
     override fun destroy() {
         stopped = true
         child?.destroy()
@@ -134,6 +145,7 @@ class TinService(private val context: Context) : ITinService.Stub() {
 
     companion object {
         private const val TAG = "tin"
+        private const val SHELL_UID = 2000
         private val BIN = File("/data/local/tmp/tin/bin/tin")
         private val POLICY = File("/data/local/tmp/tin/policy.toml")
         private val LOG = File("/data/local/tmp/tin/tin.log")

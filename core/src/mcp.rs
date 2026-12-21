@@ -6,6 +6,7 @@ use crate::metadata::Function;
 use crate::policy::{Decision, Policy, SYSTEM, Subject};
 use crate::system::{self, Verb};
 use crate::telemetry::{self, Span, SpanSink};
+use crate::presence::{Handle as PresenceHandle, Presence};
 use crate::speech::{self, Speech};
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -73,6 +74,7 @@ pub struct Server {
     gate_off: Option<String>,
     tools: RwLock<HashMap<String, Tool>>,
     speech: Option<Speech>,
+    presence: Option<PresenceHandle>,
     policy_source: Option<PolicySource>,
     telemetry: Option<Arc<dyn SpanSink>>,
 }
@@ -118,13 +120,22 @@ pub fn name_all(functions: Vec<Function>) -> Vec<(String, Function)> {
 impl Server {
     pub fn new(backend: Box<dyn Backend>, policy: Policy) -> Self {
         let speech = policy.speech.enabled.then(|| Speech::new(speech::SOCKET));
-        Self { backend, policy, gate: None, gate_off: None, tools: RwLock::new(HashMap::new()), speech, policy_source: None, telemetry: None }
+        let presence = policy.presence.enabled.then(|| PresenceHandle::Local(Arc::new(Presence::new())));
+        Self { backend, policy, gate: None, gate_off: None, tools: RwLock::new(HashMap::new()), speech, presence, policy_source: None, telemetry: None }
     }
 
     /// Points the speech tools at another socket (tests); does not enable them.
     pub fn with_speech_socket(mut self, socket: &str) -> Self {
         if self.speech.is_some() {
             self.speech = Some(Speech::new(socket));
+        }
+        self
+    }
+
+    /// Uses a shared Presence endpoint (the phone's `@tin-presence`) when the policy enables Presence.
+    pub fn with_presence(mut self, handle: PresenceHandle) -> Self {
+        if self.presence.is_some() {
+            self.presence = Some(handle);
         }
         self
     }
@@ -200,7 +211,7 @@ impl Server {
     pub fn agent_tools(&self) -> Result<Vec<Value>, String> {
         self.refresh()?;
         let tools = self.tools();
-        Ok(tools
+        let mut out: Vec<Value> = tools
             .iter()
             .map(|t| {
                 let (description, input_schema) = match &t.source {
@@ -221,12 +232,36 @@ impl Server {
                     "decision": decision,
                 })
             })
-            .collect())
+            .collect();
+        if self.presence.is_some() {
+            for t in Presence::tools() {
+                let Some(name) = t.get("name").and_then(Value::as_str) else { continue };
+                let read_only = Presence::is_read_only(name);
+                out.push(json!({
+                    "name": name,
+                    "description": format!("{} (tin presence)", t.get("description").and_then(Value::as_str).unwrap_or("")),
+                    "inputSchema": t.get("inputSchema").cloned().unwrap_or(json!({})),
+                    "read_only": read_only,
+                    "decision": if read_only { "allow" } else { "approval" },
+                }));
+            }
+        }
+        Ok(out)
     }
 
     /// Agent-mode call from the authenticated hub link. Reads run when the local policy allows them; writes require a
     /// live hub lease naming this tool. Money is refused and unknown tools never reach the backend.
     pub fn agent_call(&self, name: &str, args: &Value, lease: Option<&Value>) -> Value {
+        if let Some(presence) = &self.presence
+            && Presence::handles(name)
+        {
+            if !Presence::is_read_only(name) && !lease_covers(lease, name, name) {
+                return tool_error(&format!(
+                    "approval required: {name} is not covered by a live lease from the hub, so this device does not run it"
+                ));
+            }
+            return self.run_presence(presence, name, args);
+        }
         if self.tools.read().unwrap().is_empty()
             && let Err(e) = self.refresh()
         {
@@ -316,6 +351,9 @@ impl Server {
         if self.speech.is_some() {
             out.extend(Speech::tools());
         }
+        if self.presence.is_some() {
+            out.extend(Presence::tools());
+        }
         Ok(json!({ "tools": out }))
     }
 
@@ -372,6 +410,14 @@ impl Server {
                 Ok(text) => json!({ "content": [{ "type": "text", "text": text }], "isError": false }),
                 Err(e) => tool_error(&e),
             };
+        }
+        if let Some(presence) = &self.presence
+            && Presence::handles(name)
+        {
+            let start = Instant::now();
+            let result = self.run_presence(presence, name, &args);
+            eprintln!("tin: called {name} ok={} {} ms", result["isError"] != true, start.elapsed().as_millis());
+            return result;
         }
         if name == DOCTOR_TOOL {
             let report = self.doctor();
@@ -561,8 +607,16 @@ impl Server {
             "tools": { "allow": allow, "approval": approval, "refuse": refuse },
             "approvals": approvals,
             "speech": { "enabled": self.speech.is_some() },
+            "presence": { "enabled": self.presence.is_some() },
             "problems": problems,
         })
+    }
+
+    fn run_presence(&self, presence: &PresenceHandle, name: &str, args: &Value) -> Value {
+        match presence.call(name, args) {
+            Ok(v) => json!({ "content": [{ "type": "text", "text": v.to_string() }], "structuredContent": v, "isError": false }),
+            Err(e) => tool_error(&e),
+        }
     }
 
     fn run(&self, tool: &Tool, args: &Value) -> Value {
