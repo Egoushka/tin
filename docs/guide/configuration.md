@@ -13,7 +13,7 @@ tin has no environment variables. It is configured by command-line flags and one
 |---|---|
 | `tin serve [--stdio] [--socket NAME] [--policy FILE]` | Serve MCP. HTTP on the abstract socket `@tin` by default, or stdin and stdout with `--stdio`. |
 | `tin list [--all] [--policy FILE]` | Print each tool and the policy's verdict. Without `--all`, denied tools are hidden. |
-| `tin hub --listen ADDR --token-file FILE [--policy FILE]` | One MCP endpoint for outbound phone and Mac agents; exposes `<device>__*` tools, holds writes for approval and grants control leases. |
+| `tin hub --listen ADDR --token-file FILE [--mcp-listen ADDR] [--policy FILE]` | One MCP endpoint for outbound phone and Mac agents; exposes `<device>__*` tools, holds writes for approval and grants control leases. `--mcp-listen` puts MCP HTTP on its own listener, away from the agent port. |
 | `tin agent [--hub ADDR] [--device NAME] [--token-file FILE] [--policy FILE] [--control-socket NAME]` | Connect this device outbound to a hub. Without flags it reads `[hub]` from the policy. |
 | `tin stop [--socket NAME]` | Stop this device's active control leases locally over the agent control socket (`tin-agent`). |
 | `tin probe [--socket NAME]` | Send `GET /health` over the socket and print the HTTP status. |
@@ -26,11 +26,12 @@ Every command takes `--platform android|macos`. The default is the platform tin 
 | `--socket` | `tin` |
 | `--policy` | `/data/local/tmp/tin/policy.toml` on Android, `~/.config/tin/policy.toml` on macOS |
 | `--listen` | `127.0.0.1:8787` |
+| `--mcp-listen` | none: HTTP shares `--listen`; when set, `/mcp` and `/health` are served only there and `--listen` accepts only agent hellos |
 | `--device` | `phone` on Android, `mac` on macOS |
 
 A missing policy file is not an error: tin prints `no policy at <path>; every function is denied` and serves nothing.
 
-The MCP endpoint is `POST /mcp`. `GET /health` returns `{"ok":true}`. On the local phone/Mac socket, a request whose `Origin` or `Host` is not loopback gets 403, so a web page cannot drive it. On the hub port, an IP-literal `Host` (the tailnet address agentgateway targets) is also accepted; DNS names and foreign `Origin` values still get 403.
+The MCP endpoint is `POST /mcp`. `GET /health` returns `{"ok":true}`. On the local phone/Mac socket, a request whose `Origin` or `Host` is not loopback gets 403, so a web page cannot drive it. On hub HTTP, an IP-literal `Host` or a single-label container name (`tin:8789`) is also accepted; dotted DNS names and foreign `Origin` values still get 403.
 
 ## Allow rules
 
@@ -107,13 +108,16 @@ device = "phone"                                 # default: phone on Android, ma
 token_file = "/data/local/tmp/tin/hub.token"      # the shared hub token, mode 600
 ```
 
-The hub's one TCP port serves both roles. Devices connect outbound and send the JSON `hello` handshake; MCP clients
-(usually through agentgateway at `/mcp/tin`, targeting `http://<hub-host>:8787/mcp`) use MCP streamable HTTP on the
-same port, with `GET /health` for probes. HTTP requests must come from `127.0.0.1`/`localhost` or an IP literal Host
-(the tailnet address agentgateway targets), and a foreign `Origin` is refused with 403. Put the hub on the tailnet
-only. Set `TIN_HUB_MCP_TOKEN` in the hub process environment to require `Authorization: Bearer <token>` on HTTP
-`/mcp`; agentgateway sends it as `backendAuth`, so a direct tailnet caller cannot bypass the gateway's client keys.
-Device agents still authenticate with the device token in their `hello` handshake.
+The hub has two roles, and `--mcp-listen ADDR` puts them on separate listeners. `--listen ADDR` takes the outbound
+device connections: each device sends the JSON `hello` handshake, and anything that is not a JSON object is closed
+without an HTTP answer. `--mcp-listen ADDR` serves only MCP streamable HTTP (`POST /mcp`) and `GET /health`; put it
+somewhere only the gateway or probe can reach (`0.0.0.0:8789` inside a container, never published on the tailnet) and
+point agentgateway at `http://<container>:8789/mcp`. Without `--mcp-listen`, the one `--listen` port serves both roles
+for local use. HTTP requests must come from `127.0.0.1`/`localhost`, an IP-literal Host, or a single-label container
+name, and a foreign `Origin` is refused with 403. Put the agent port on the tailnet; keep the MCP listener internal.
+Set `TIN_HUB_MCP_TOKEN` in the hub process environment to require `Authorization: Bearer <token>` on HTTP `/mcp`;
+agentgateway sends it as `backendAuth`. Device agents still authenticate with the device token in their `hello`
+handshake.
 
 On the phone the tin app reads `[hub]` from the policy and starts `tin agent` beside `tin serve` automatically; the Stop control leases button and `tin stop` cancel active leases locally. On a Mac run `tin agent` (it reads `[hub]`) or list the device in the hub's own policy with `[[allow]] package = "phone"` / `package = "mac"` rules naming the verb. The hub token lives in its own file, never in the policy.
 

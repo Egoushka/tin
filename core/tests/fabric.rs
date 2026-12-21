@@ -518,6 +518,51 @@ fn fabric_mcp_http_requires_configured_bearer() {
     assert_eq!(200, send(Some("Bearer mcp-test-secret")), "right bearer");
 }
 
+#[test]
+fn fabric_mcp_http_moves_to_its_own_listener() {
+    use std::io::{Read, Write};
+    let hub = Arc::new(Hub::new(Policy::from_toml(HUB_POLICY).unwrap(), TOKEN, None).with_mcp_token(Some("mcp-test-secret".into())));
+    let agents = hub.listen_agents("127.0.0.1:0").unwrap();
+    let mcp = hub.listen_mcp("127.0.0.1:0").unwrap();
+    let _mac = spawn_agent("mac", agents, TOKEN, DEVICE_POLICY);
+    wait_tools(&hub, &["mac__clipboard_get"]);
+
+    let http = |addr: SocketAddr, request: &str| -> String {
+        let mut s = std::net::TcpStream::connect(addr).unwrap();
+        s.set_read_timeout(Some(Duration::from_secs(2))).ok();
+        let _ = s.write_all(request.as_bytes());
+        let mut out = String::new();
+        let _ = s.read_to_string(&mut out);
+        out
+    };
+    let body = json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {} }).to_string();
+    let post = |addr: SocketAddr, host: &str, auth: Option<&str>| -> String {
+        let auth = auth.map(|a| format!("Authorization: {a}\r\n")).unwrap_or_default();
+        http(addr, &format!("POST /mcp HTTP/1.1\r\nHost: {host}\r\n{auth}Content-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}", body.len()))
+    };
+
+    // The tailnet-facing agent listener never speaks HTTP, not even with the bearer.
+    let leaked = post(agents, "100.64.0.4:8787", Some("Bearer mcp-test-secret"));
+    assert!(leaked.is_empty(), "agent port must not serve MCP HTTP: {leaked:?}");
+    let leaked = http(agents, "GET /health HTTP/1.1\r\nHost: 127.0.0.1:8787\r\nConnection: close\r\n\r\n");
+    assert!(leaked.is_empty(), "agent port must not serve /health: {leaked:?}");
+
+    // The separate internal listener serves MCP behind the bearer and accepts a container Host from agentgateway.
+    let out = post(mcp, "tin:8789", None);
+    assert!(out.starts_with("HTTP/1.1 401 "), "{out:?}");
+    let out = post(mcp, "tin:8789", Some("Bearer wrong"));
+    assert!(out.starts_with("HTTP/1.1 401 "), "{out:?}");
+    let out = post(mcp, "tin:8789", Some("Bearer mcp-test-secret"));
+    assert!(out.starts_with("HTTP/1.1 200 "), "{out:?}");
+    assert!(out.contains("tin-hub"), "{out}");
+    let out = post(mcp, "evil.example:8789", Some("Bearer mcp-test-secret"));
+    assert!(out.starts_with("HTTP/1.1 403 "), "dotted DNS Host must be refused: {out:?}");
+    let out = http(mcp, "GET /health HTTP/1.1\r\nHost: tin:8789\r\nConnection: close\r\n\r\n");
+    assert!(out.starts_with("HTTP/1.1 200 ") && out.ends_with("{\"ok\":true}"), "{out:?}");
+    let out = http(mcp, "POST /approvals/decision HTTP/1.1\r\nHost: tin:8789\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}");
+    assert!(out.starts_with("HTTP/1.1 404 "), "MCP listener exposes no decision callback: {out:?}");
+}
+
 const PRESENCE_HUB_POLICY: &str = r#"
 [[allow]]
 package = "phone"

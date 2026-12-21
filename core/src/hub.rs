@@ -17,6 +17,13 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const MAX_FRAME: usize = 1 << 20;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
+
+#[derive(Clone, Copy)]
+enum ListenerRole {
+    Both,
+    AgentOnly,
+    McpOnly,
+}
 pub const LEASE_TOOL: &str = "lease__request";
 pub const REVOKE_TOOL: &str = "lease__revoke";
 pub const LEASE_DEFAULT_SECS: u64 = 600;
@@ -227,8 +234,23 @@ impl Hub {
         self.gate.clone()
     }
 
-    /// Accepts outbound agent connections on `addr`, returning the bound address.
+    /// Accepts outbound agent connections on `addr`, returning the bound address. When both roles share one
+    /// listener, HTTP MCP is served there too; pass a separate address to [`Hub::listen_mcp`] to keep MCP off it.
     pub fn listen(self: &Arc<Self>, addr: &str) -> Result<SocketAddr, String> {
+        self.serve(addr, ListenerRole::Both)
+    }
+
+    /// Accepts only outbound agent `hello` handshakes on `addr`; other traffic is closed unread.
+    pub fn listen_agents(self: &Arc<Self>, addr: &str) -> Result<SocketAddr, String> {
+        self.serve(addr, ListenerRole::AgentOnly)
+    }
+
+    /// Serves only MCP HTTP (`/mcp` and `/health`) on `addr`.
+    pub fn listen_mcp(self: &Arc<Self>, addr: &str) -> Result<SocketAddr, String> {
+        self.serve(addr, ListenerRole::McpOnly)
+    }
+
+    fn serve(self: &Arc<Self>, addr: &str, role: ListenerRole) -> Result<SocketAddr, String> {
         let listener = TcpListener::bind(addr).map_err(|e| format!("bind {addr}: {e}"))?;
         let local = listener.local_addr().map_err(|e| e.to_string())?;
         let hub = self.clone();
@@ -237,7 +259,7 @@ impl Hub {
                 match stream {
                     Ok(stream) => {
                         let hub = hub.clone();
-                        std::thread::spawn(move || hub.handle_stream(stream));
+                        std::thread::spawn(move || hub.handle_stream(stream, role));
                     }
                     Err(e) => eprintln!("tin hub: accept: {e}"),
                 }
@@ -246,28 +268,33 @@ impl Hub {
         Ok(local)
     }
 
-    fn handle_stream(self: Arc<Self>, stream: TcpStream) {
+    fn handle_stream(self: Arc<Self>, stream: TcpStream, role: ListenerRole) {
         stream.set_nodelay(true).ok();
         stream.set_write_timeout(Some(Duration::from_secs(10))).ok();
         let Ok(read) = stream.try_clone() else { return };
         let mut reader = BufReader::new(read);
-        // Agents open with a JSON `hello` object; MCP clients and agentgateway send HTTP. Sniff the first byte
-        // without consuming it so both share one tailnet port.
-        let first = match reader.fill_buf() {
-            Ok(buf) => buf.iter().copied().find(|b| !b.is_ascii_whitespace()),
-            Err(_) => return,
+        // Agents open with a JSON `hello` object; MCP clients send HTTP. On a shared listener sniff the first byte
+        // without consuming it; a dedicated listener accepts only its own role.
+        let first = match role {
+            ListenerRole::McpOnly => None,
+            _ => match reader.fill_buf() {
+                Ok(buf) => buf.iter().copied().find(|b| !b.is_ascii_whitespace()),
+                Err(_) => return,
+            },
         };
-        match first {
-            Some(b'{') => self.handle_agent_stream(stream, reader),
-            Some(_) => {
-                stream.set_read_timeout(Some(Duration::from_secs(60))).ok();
-                if let Err(e) = crate::transport::serve_hub_connection(&self, reader, stream)
-                    && !matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut)
-                {
-                    eprintln!("tin hub: connection: {e}");
-                }
-            }
-            None => {}
+        match (role, first) {
+            (ListenerRole::AgentOnly | ListenerRole::Both, Some(b'{')) => self.handle_agent_stream(stream, reader),
+            (ListenerRole::McpOnly, _) | (ListenerRole::Both, Some(_)) => self.serve_mcp_stream(reader, stream),
+            _ => {}
+        }
+    }
+
+    fn serve_mcp_stream(self: Arc<Self>, reader: BufReader<TcpStream>, stream: TcpStream) {
+        stream.set_read_timeout(Some(Duration::from_secs(60))).ok();
+        if let Err(e) = crate::transport::serve_hub_connection(&self, reader, stream)
+            && !matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut)
+        {
+            eprintln!("tin hub: connection: {e}");
         }
     }
 

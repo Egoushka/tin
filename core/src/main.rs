@@ -16,12 +16,14 @@ const USAGE: &str = "usage:
   tin probe [--socket NAME]                             GET /health over the socket, print the status
   tin shortcut BUNDLE_ID INTENT [--out DIR]             macOS: write the signed shortcut that runs one App Intent;
                                                         open it once to add it to Shortcuts
-  tin hub --listen ADDR --token-file FILE [--policy FILE]
-                                                        one MCP endpoint for connected phone/Mac agents (HTTP /mcp
-                                                        on the same port as the outbound agent handshake); routes
-                                                        phone__* and mac__* tools, holds writes for approvals, grants
-                                                        short control leases (lease__request); TIN_HUB_MCP_TOKEN in the
-                                                        environment requires that bearer on HTTP /mcp
+  tin hub --listen ADDR --token-file FILE [--mcp-listen ADDR] [--policy FILE]
+                                                        one MCP endpoint for connected phone/Mac agents; --listen
+                                                        accepts the outbound agent handshake (and HTTP /mcp when no
+                                                        --mcp-listen is given), --mcp-listen serves only HTTP /mcp and
+                                                        /health on a separate internal listener; routes phone__* and mac__*
+                                                        tools, holds writes for approvals, grants short control leases
+                                                        (lease__request); TIN_HUB_MCP_TOKEN in the environment requires
+                                                        that bearer on HTTP /mcp
   tin agent [--hub ADDR] [--device NAME] [--token-file FILE] [--policy FILE] [--control-socket NAME]
                                                         connect this device's policy-filtered tools outbound to a hub;
                                                         falls back to [hub] url/device/token_file in the policy
@@ -145,8 +147,19 @@ fn main() {
                 eprintln!("tin hub: approvals callback on {addr}");
                 std::thread::spawn(move || tin_core::transport::serve_gate_decisions(g, listener));
             }
-            let bound = hub.listen(&value("--listen", "127.0.0.1:8787"))?;
-            eprintln!("tin hub {}: listening on {bound}, policy {policy_path}", env!("CARGO_PKG_VERSION"));
+            let agent_addr = value("--listen", "127.0.0.1:8787");
+            let mcp_addr = value_opt("--mcp-listen").filter(|s| !s.is_empty());
+            if let Some(mcp_addr) = mcp_addr {
+                let agents = hub.listen_agents(&agent_addr)?;
+                let mcp = hub.listen_mcp(&mcp_addr)?;
+                eprintln!(
+                    "tin hub {}: agents on {agents}, MCP HTTP on {mcp}, policy {policy_path}",
+                    env!("CARGO_PKG_VERSION")
+                );
+            } else {
+                let bound = hub.listen(&agent_addr)?;
+                eprintln!("tin hub {}: listening on {bound}, policy {policy_path}", env!("CARGO_PKG_VERSION"));
+            }
             loop {
                 std::thread::park();
             }

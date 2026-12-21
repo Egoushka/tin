@@ -225,8 +225,9 @@ fn host_allowed(host: &str) -> bool {
     matches!(name.as_deref(), Some("127.0.0.1" | "localhost" | "[::1]"))
 }
 
-/// Hub HTTP sits behind agentgateway and is reached by IP on the tailnet (`100.64.0.4:PORT`); browsers sending a
-/// DNS name are refused. An absent Host stays allowed for the built-in health probe shape.
+/// Hub HTTP sits behind agentgateway, which on a shared Docker network (`apps`) targets `http://tin:PORT` and on the
+/// tailnet used an IP literal (`100.64.0.4:PORT`). Both are accepted; browsers sending a dotted DNS name are refused.
+/// An absent Host stays allowed for the built-in health probe shape.
 fn host_allowed_for(routes: Routes, host: &str) -> bool {
     if host_allowed(host) {
         return true;
@@ -239,6 +240,7 @@ fn host_allowed_for(routes: Routes, host: &str) -> bool {
         None => host.split(':').next().unwrap_or(""),
     };
     bare.parse::<std::net::IpAddr>().is_ok()
+        || (!bare.is_empty() && !bare.contains('.') && bare.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'))
 }
 
 /// An `Origin` header that names a loopback page; anything else is a web page on another site.
