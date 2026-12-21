@@ -165,6 +165,29 @@ pub fn check_key(key: &str, path: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Turns the (already trimmed) contents of `key_file` into the HMAC key bytes. With `key_hex`, hex text
+/// is decoded to raw bytes (the per-source key approvals derives with HKDF); otherwise the text is the key.
+/// Never echoes the key.
+pub fn decode_key(key: &str, path: &str, key_hex: bool) -> Result<Vec<u8>, String> {
+    if !key_hex {
+        check_key(key, path)?;
+        return Ok(key.as_bytes().to_vec());
+    }
+    if !key.len().is_multiple_of(2) || !key.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(format!("{path}: approvals key is not valid hex"));
+    }
+    let nib = |b: u8| match b {
+        b'0'..=b'9' => b - b'0',
+        b'a'..=b'f' => b - b'a' + 10,
+        _ => b - b'A' + 10,
+    };
+    let out: Vec<u8> = key.as_bytes().as_chunks::<2>().0.iter().map(|p| (nib(p[0]) << 4) | nib(p[1])).collect();
+    if out.len() < MIN_KEY_LEN {
+        return Err(format!("{path}: approvals key is {} bytes after hex decoding, need at least {MIN_KEY_LEN}", out.len()));
+    }
+    Ok(out)
+}
+
 /// What the `[approvals]` table gives: a working gate, or the reason there is none. A short or unreadable key
 /// turns the gate off rather than stopping tin: reads keep working and writes are refused, as with no table.
 pub enum Built {
@@ -184,11 +207,11 @@ pub fn build(a: &crate::policy::Approvals) -> Result<Built, String> {
         wait: Duration::from_secs(a.wait_secs),
         ttl: Duration::from_secs(a.ttl_secs),
     };
-    let key = match read(&a.key_file).and_then(|k| check_key(&k, &a.key_file).map(|()| k)) {
+    let key = match read(&a.key_file).and_then(|k| decode_key(&k, &a.key_file, a.key_hex)) {
         Ok(k) => k,
         Err(reason) => return Ok(Built::Off(reason)),
     };
-    Ok(Built::On(Gate::new(Box::new(approver), key.as_bytes(), cfg)))
+    Ok(Built::On(Gate::new(Box::new(approver), &key, cfg)))
 }
 
 pub struct Gate {
@@ -528,6 +551,27 @@ mod tests {
         let gate = Gate::new(Box::new(Nobody), KEY, cfg);
         let id = gate.hold("t", &json!({}), "t", "s").unwrap().ticket;
         assert_eq!(gate.decide(&body(&id, "yesterday")).0, 400);
+    }
+
+    #[test]
+    fn a_hex_key_file_verifies_raw_key_decisions() {
+        let text = hex(KEY);
+        let decoded = decode_key(&text, "/k", true).unwrap();
+        assert_eq!(decoded, KEY);
+        let sig = sign(KEY, "d1", "tin:1", "run", "2026-11-01T12:00:00.000Z", &json!({}));
+        assert!(verify(&decoded, "d1", "tin:1", "run", "2026-11-01T12:00:00.000Z", &json!({}), &sig));
+        assert_eq!(decode_key(&text, "/k", false).unwrap(), text.as_bytes());
+    }
+
+    #[test]
+    fn a_bad_hex_key_is_refused_without_echoing_it() {
+        let odd = decode_key("abc", "/k", true).unwrap_err();
+        assert!(odd.contains("/k") && odd.contains("hex"), "{odd}");
+        let short = decode_key(&"ab".repeat(31), "/k", true).unwrap_err();
+        assert!(short.contains("/k") && short.contains("31 bytes"), "{short}");
+        let garbage = "z".repeat(64);
+        let err = decode_key(&garbage, "/k", true).unwrap_err();
+        assert!(err.contains("/k") && !err.contains(&garbage), "{err}");
     }
 
     #[test]

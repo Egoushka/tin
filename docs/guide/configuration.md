@@ -86,6 +86,7 @@ callback_listen = "<phone-address>:7382"
 | `source` | `tin` | The source name registered on the server. |
 | `token_file` | required | File with the server's token for this source. Keep it mode 600. |
 | `key_file` | required | File with `APPROVAL_HMAC_KEY`, which signs decisions. At least 32 bytes after trimming. |
+| `key_hex` | `false` | `key_file` holds hex text to decode to the raw key bytes, e.g. a per-source HKDF key from approvals. |
 | `callback` | required | A prefix in the server's `APPROVALS_CALLBACK_ROUTES`, ending in `/`. tin appends `decision`. |
 | `callback_listen` | none | `host:port` of a TCP listener that serves only `POST /approvals/decision`. |
 | `wait_secs` | `50` | How long a call waits for a decision before it returns a ticket. |

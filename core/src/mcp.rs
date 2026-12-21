@@ -594,6 +594,7 @@ impl Server {
                     "reachable": reachable.as_ref().map(|r| r.is_ok()),
                     "token_file": token,
                     "key_file": key,
+                    "key_hex": a.key_hex,
                     "callback_listen": a.callback_listen.is_some()
                 })
             }

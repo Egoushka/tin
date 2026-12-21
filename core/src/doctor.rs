@@ -65,6 +65,7 @@ pub fn run(i: &Inputs) -> Report {
         config.push(("[approvals] url", !a.url.is_empty()));
         config.push(("[approvals] token_file", !a.token_file.is_empty()));
         config.push(("[approvals] key_file", !a.key_file.is_empty()));
+        config.push(("[approvals] key_hex", a.key_hex));
         config.push(("[approvals] callback_listen", a.callback_listen.is_some()));
     }
     config.push(("[speech] enabled", p.speech.enabled));

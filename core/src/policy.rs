@@ -111,6 +111,9 @@ pub struct Approvals {
     pub token_file: String,
     /// `APPROVAL_HMAC_KEY`, which signs decisions.
     pub key_file: String,
+    /// `key_file` holds hex text (the per-source derived key) instead of the raw key bytes.
+    #[serde(default)]
+    pub key_hex: bool,
     /// A prefix in the server's `APPROVALS_CALLBACK_ROUTES`, ending in `/`; tin appends `decision`.
     pub callback: String,
     /// `host:port` of a TCP listener that serves only `POST /approvals/decision`.

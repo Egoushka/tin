@@ -305,7 +305,12 @@ fn policy_approvals_table_defaults() {
     )
     .unwrap();
     let a = p.approvals.unwrap();
-    assert_eq!((a.source.as_str(), a.wait_secs, a.ttl_secs, a.callback_listen), ("tin", 50, 900, None));
+    assert_eq!((a.source.as_str(), a.wait_secs, a.ttl_secs, a.callback_listen, a.key_hex), ("tin", 50, 900, None, false));
+    let p = Policy::from_toml(
+        "[approvals]\nurl = \"http://100.64.0.2:8080\"\ntoken_file = \"/t\"\nkey_file = \"/k\"\nkey_hex = true\ncallback = \"https://a.example/cb/tin/\"\n",
+    )
+    .unwrap();
+    assert!(p.approvals.unwrap().key_hex);
 }
 
 // S4: gating.
