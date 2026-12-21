@@ -13,6 +13,9 @@ tin has no environment variables. It is configured by command-line flags and one
 |---|---|
 | `tin serve [--stdio] [--socket NAME] [--policy FILE]` | Serve MCP. HTTP on the abstract socket `@tin` by default, or stdin and stdout with `--stdio`. |
 | `tin list [--all] [--policy FILE]` | Print each tool and the policy's verdict. Without `--all`, denied tools are hidden. |
+| `tin hub --listen ADDR --token-file FILE [--policy FILE]` | One MCP endpoint for outbound phone and Mac agents; exposes `<device>__*` tools, holds writes for approval and grants control leases. |
+| `tin agent [--hub ADDR] [--device NAME] [--token-file FILE] [--policy FILE] [--control-socket NAME]` | Connect this device outbound to a hub. Without flags it reads `[hub]` from the policy. |
+| `tin stop [--socket NAME]` | Stop this device's active control leases locally over the agent control socket (`tin-agent`). |
 | `tin probe [--socket NAME]` | Send `GET /health` over the socket and print the HTTP status. |
 | `tin shortcut BUNDLE_ID INTENT [--out DIR]` | macOS: write the signed shortcut that runs one App Intent. Open it once to add it to Shortcuts. |
 
@@ -22,7 +25,8 @@ Every command takes `--platform android|macos`. The default is the platform tin 
 |---|---|
 | `--socket` | `tin` |
 | `--policy` | `/data/local/tmp/tin/policy.toml` on Android, `~/.config/tin/policy.toml` on macOS |
-| `--out` | `.` |
+| `--listen` | `127.0.0.1:8787` |
+| `--device` | `phone` on Android, `mac` on macOS |
 
 A missing policy file is not an error: tin prints `no policy at <path>; every function is denied` and serves nothing.
 
@@ -90,6 +94,19 @@ callback_listen = "<phone-address>:7382"
 The secrets stay in their own files. The policy file holds only paths. The approvals server is the separate [approvals](https://github.com/Egoushka/approvals) project.
 
 A held call returns a ticket. The `approval__wait` tool, with that `ticket`, keeps waiting and returns the call's result once it ran.
+
+## Hub and device agents
+
+One hub lets MCP clients reach a phone and a Mac under one policy. Each device dials the hub outbound; the hub exposes its tools as `phone__*` and `mac__*`, gates writes and can grant a short control lease after one approval. The device re-checks its own policy, so the hub cannot widen it.
+
+```toml title="policy.toml"
+[hub]
+url = "<hub-host>:8787"
+device = "phone"                                 # default: phone on Android, mac on macOS
+token_file = "/data/local/tmp/tin/hub.token"      # the shared hub token, mode 600
+```
+
+On the phone the tin app reads `[hub]` from the policy and starts `tin agent` beside `tin serve` automatically; the Stop control leases button and `tin stop` cancel active leases locally. On a Mac run `tin agent` (it reads `[hub]`) or list the device in the hub's own policy with `[[allow]] package = "phone"` / `package = "mac"` rules naming the verb. The hub token lives in its own file, never in the policy.
 
 ## Notifications
 

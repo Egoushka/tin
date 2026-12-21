@@ -20,8 +20,10 @@ const USAGE: &str = "usage:
                                                         one MCP endpoint for connected phone/Mac agents; routes
                                                         phone__* and mac__* tools, holds writes for approvals, grants
                                                         short control leases (lease__request)
-  tin agent --hub ADDR --device NAME --token-file FILE [--policy FILE]
-                                                        connect this device's policy-filtered tools outbound to a hub
+  tin agent [--hub ADDR] [--device NAME] [--token-file FILE] [--policy FILE] [--control-socket NAME]
+                                                        connect this device's policy-filtered tools outbound to a hub;
+                                                        falls back to [hub] url/device/token_file in the policy
+  tin stop [--socket NAME]                              stop this device's active control leases locally
 
 every command takes --platform android|macos (default: the one tin was built for).
 defaults: --socket tin, --policy /data/local/tmp/tin/policy.toml on Android, ~/.config/tin/policy.toml on macOS
@@ -30,9 +32,10 @@ defaults: --socket tin, --policy /data/local/tmp/tin/policy.toml on Android, ~/.
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let flag = |name: &str| args.iter().any(|a| a == name);
-    let value = |name: &str, default: &str| -> String {
-        args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned().unwrap_or_else(|| default.to_string())
+    let value_opt = |name: &str| -> Option<String> {
+        args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned()
     };
+    let value = |name: &str, default: &str| -> String { value_opt(name).unwrap_or_else(|| default.to_string()) };
     let socket = value("--socket", "tin");
     let platform = value("--platform", if cfg!(target_os = "macos") { "macos" } else { "android" });
     let default_policy = match platform.as_str() {
@@ -136,18 +139,29 @@ fn main() {
             }
         })(),
         Some("agent") => (|| -> Result<(), String> {
-            let hub_addr = value("--hub", "");
-            if hub_addr.is_empty() {
-                return Err("agent: --hub HOST:PORT is required".into());
-            }
+            let (policy, _) = load_policy(&policy_path)?;
+            let hub = policy.hub.clone();
+            let hub_addr = value_opt("--hub")
+                .or_else(|| hub.as_ref().map(|h| h.url.clone()))
+                .filter(|s| !s.is_empty())
+                .ok_or("agent: --hub HOST:PORT or a [hub] url in the policy is required")?;
+            let token_file = value_opt("--token-file")
+                .or_else(|| hub.as_ref().map(|h| h.token_file.clone()))
+                .filter(|s| !s.is_empty())
+                .ok_or("agent: --token-file FILE or a [hub] token_file in the policy is required")?;
             let default_device = if platform == "macos" { "mac" } else { "phone" };
-            let device = value("--device", default_device);
-            let token = read_token(&value("--token-file", ""))?;
-            load_policy(&policy_path).and_then(|(policy, _)| {
-                let server = Arc::new(Server::new(backend()?, policy));
-                tin_core::agent::serve_forever(server, device, hub_addr, token)
-            })
+            let device = value_opt("--device")
+                .or_else(|| hub.as_ref().and_then(|h| h.device.clone()))
+                .unwrap_or_else(|| default_device.to_string());
+            let token = read_token(&token_file)?;
+            let control_socket = value_opt("--control-socket").unwrap_or_else(|| tin_core::agent::CONTROL_SOCKET.to_string());
+            let server = Arc::new(Server::new(backend()?, policy));
+            tin_core::agent::serve_forever(server, device, hub_addr, token, Some(control_socket))
         })(),
+        Some("stop") => {
+            let socket = value("--socket", tin_core::agent::CONTROL_SOCKET);
+            tin_core::agent::stop_control(&socket).map(|n| println!("stopped {n} active lease(s)"))
+        }
         _ => Err(USAGE.to_string()),
     };
     if let Err(e) = result {

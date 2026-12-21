@@ -79,6 +79,77 @@ impl Backend for FakeDevice {
     }
 }
 
+/// Hub policy for the phone: battery read and tap write on the phone namespace.
+const PHONE_HUB_POLICY: &str = r#"
+[[allow]]
+package = "phone"
+function = "battery"
+
+[[allow]]
+package = "phone"
+function = "tap"
+"#;
+
+const PHONE_DEVICE_POLICY: &str = r#"
+[[allow]]
+package = "system"
+function = "battery"
+
+[[allow]]
+package = "system"
+function = "tap"
+"#;
+
+#[derive(Clone, Default)]
+struct FakePhone {
+    calls: Arc<Mutex<Vec<Vec<String>>>>,
+}
+
+impl FakePhone {
+    fn ran(&self, program: &str) -> Vec<Vec<String>> {
+        self.calls.lock().unwrap().iter().filter(|c| c[0] == program).cloned().collect()
+    }
+}
+
+impl Backend for FakePhone {
+    fn execute(&self, _: &str, _: &str, _: &str) -> Result<String, String> {
+        Err("fake phone has no app functions".into())
+    }
+    fn shell(&self, program: &str, args: &[String]) -> Result<String, String> {
+        let mut call = vec![program.to_string()];
+        call.extend(args.iter().cloned());
+        self.calls.lock().unwrap().push(call);
+        Ok(match (program, args.first().map(String::as_str)) {
+            ("dumpsys", Some("battery")) => "  level: 80\n  scale: 100\n  status: 3\n  plugged: 2\n".into(),
+            _ => String::new(),
+        })
+    }
+    fn verbs(&self) -> &'static [Verb] {
+        tin_core::system::VERBS
+    }
+    fn instructions(&self) -> &'static str {
+        tin_core::system::INSTRUCTIONS
+    }
+}
+
+fn spawn_phone_agent(
+    device: &str,
+    addr: SocketAddr,
+    token: &str,
+    policy: &str,
+    state: Option<tin_core::agent::AgentState>,
+) -> FakePhone {
+    let backend = FakePhone::default();
+    let calls = backend.clone();
+    let server = Arc::new(Server::new(Box::new(backend), Policy::from_toml(policy).unwrap()));
+    let (device, addr, token) = (device.to_string(), addr.to_string(), token.to_string());
+    let state = state.unwrap_or_default();
+    std::thread::spawn(move || {
+        let _ = tin_core::agent::serve_connection_with(server, &device, &addr, &token, &state);
+    });
+    calls
+}
+
 fn hub(policy: &str) -> (Arc<Hub>, Inbox, Arc<Gate>) {
     let inbox = Inbox::default();
     let cfg = GateConfig {
@@ -172,6 +243,77 @@ fn fabric_two_devices_route_namespaced_tools() {
     assert_eq!(phone.ran("pbpaste").len(), 1);
     assert_eq!(mac.ran("pbpaste").len(), 1);
     assert!(inbox.items.lock().unwrap().is_empty(), "reads never ask");
+}
+
+#[test]
+fn fabric_phone_verbs_route_and_lease_end_to_end_with_local_stop() {
+    let (hub, inbox, gate) = hub(PHONE_HUB_POLICY);
+    let addr = hub.listen("127.0.0.1:0").unwrap();
+    let state = tin_core::agent::AgentState::new();
+    let phone = spawn_phone_agent("phone", addr, TOKEN, PHONE_DEVICE_POLICY, Some(state.clone()));
+    let names = wait_tools(&hub, &["phone__battery", "phone__tap"]);
+    assert!(!names.iter().any(|n| n.starts_with("mac__")), "no Mac tools on a phone-only hub: {names:?}");
+    assert!(names.iter().any(|n| n == "lease__request"));
+
+    let r = call(&hub, "phone__battery", json!({}));
+    assert_eq!(r["isError"], false, "{r}");
+    let battery: Value = serde_json::from_str(text(&r)).unwrap();
+    assert_eq!(battery["level_percent"], 80);
+    assert_eq!(battery["status"], "discharging");
+    assert!(inbox.items.lock().unwrap().is_empty(), "reads never ask on the phone namespace");
+
+    let r = call(&hub, "phone__tap", json!({ "x": 540, "y": 1200 }));
+    let ticket = r["structuredContent"]["ticket"].as_str().unwrap().to_string();
+    assert_eq!(r["structuredContent"]["status"], "pending", "{r}");
+    assert!(inbox.nth(0)["title"].as_str().unwrap().contains("phone__tap"));
+    assert!(phone.ran("input").is_empty(), "a write waits before it runs");
+    assert_eq!(gate.decide(&signed(&ticket, "run")).0, 200);
+    let r = call(&hub, "approval__wait", json!({ "ticket": ticket }));
+    assert_eq!(r["isError"], false, "{r}");
+    assert_eq!(phone.ran("input").len(), 1);
+    assert_eq!(inbox.items.lock().unwrap().len(), 1);
+
+    let r = call(&hub, "lease__request", json!({ "device": "phone", "verbs": ["phone__tap"], "seconds": 60 }));
+    let ticket = r["structuredContent"]["ticket"].as_str().unwrap().to_string();
+    assert_eq!(inbox.nth(1)["title"], "tin: allow phone to run phone__tap");
+    assert_eq!(gate.decide(&signed(&ticket, "run")).0, 200);
+    let r = call(&hub, "approval__wait", json!({ "ticket": ticket }));
+    assert_eq!(r["isError"], false, "{r}");
+    assert_eq!(r["structuredContent"]["status"], "granted", "{r}");
+    let lease = r["structuredContent"]["lease"].as_str().unwrap().to_string();
+    assert!(!lease.is_empty());
+    for (x, y) in [(10, 20), (30, 40)] {
+        let r = call(&hub, "phone__tap", json!({ "x": x, "y": y }));
+        assert_eq!(r["isError"], false, "{r}");
+    }
+    assert_eq!(phone.ran("input").len(), 3, "two leased taps ran after the one approved tap");
+    assert_eq!(inbox.items.lock().unwrap().len(), 2, "one lease approval covers the tap sequence");
+
+    let socket = format!("tin-agent-test-{}", std::process::id());
+    let listener = tin_core::transport::bind(&socket).unwrap();
+    let control_state = state.clone();
+    std::thread::spawn(move || tin_core::agent::serve_control(control_state, listener));
+    assert_eq!(tin_core::agent::stop_control(&socket).unwrap(), 1);
+    assert!(state.is_revoked(&lease), "the local stop remembers the lease id");
+
+    // The hub may still have the lease for a moment while it processes the stop notice; the device refuses
+    // those calls. Once the hub drops the lease, the next tap asks for approval again and never runs early.
+    let start = Instant::now();
+    let r = loop {
+        let r = call(&hub, "phone__tap", json!({ "x": 50, "y": 60 }));
+        if r["structuredContent"]["status"] == "pending" {
+            break r;
+        }
+        assert!(start.elapsed() < Duration::from_secs(5), "hub never dropped the stopped lease: {r}");
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    assert_eq!(phone.ran("input").len(), 3, "stopped lease did not run on the device");
+    let ticket = r["structuredContent"]["ticket"].as_str().unwrap().to_string();
+    assert_eq!(inbox.items.lock().unwrap().len(), 3, "after the stop a new tap asks again");
+    assert_eq!(gate.decide(&signed(&ticket, "run")).0, 200);
+    let r = call(&hub, "approval__wait", json!({ "ticket": ticket }));
+    assert_eq!(r["isError"], false, "{r}");
+    assert_eq!(phone.ran("input").len(), 4);
 }
 
 #[test]

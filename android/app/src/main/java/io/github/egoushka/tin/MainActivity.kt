@@ -8,12 +8,15 @@ import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.os.IBinder
+import android.widget.Button
+import android.widget.LinearLayout
 import android.widget.TextView
 import rikka.shizuku.Shizuku
 
-/** Asks Shizuku for permission once, then binds the user service that keeps `tin serve` running. */
+/** Asks Shizuku for permission once, then binds the user service that keeps `tin serve` (and `tin agent`) running. */
 class MainActivity : Activity() {
     private lateinit var text: TextView
+    private lateinit var stop: Button
 
     private val args = Shizuku.UserServiceArgs(ComponentName(BuildConfig.APPLICATION_ID, TinService::class.java.name))
         .daemon(true)
@@ -26,11 +29,15 @@ class MainActivity : Activity() {
             val service = ITinService.Stub.asInterface(binder)
             tin = service
             handSpeech()
+            stop.isEnabled = true
             // The service starts tin on a background thread; ask again shortly so the pid is filled in.
             text.postDelayed({ show("bridge running: ${runCatching { service.status() }.getOrElse { it.toString() }}") }, 1_000)
         }
 
-        override fun onServiceDisconnected(name: ComponentName) = show("bridge service stopped")
+        override fun onServiceDisconnected(name: ComponentName) {
+            stop.isEnabled = false
+            show("bridge service stopped")
+        }
     }
 
     @Volatile private var tin: ITinService? = null
@@ -60,8 +67,22 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        text = TextView(this).apply { setPadding(48, 96, 48, 48); textSize = 16f }
-        setContentView(text)
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(48, 96, 48, 48)
+        }
+        text = TextView(this).apply { textSize = 16f }
+        stop = Button(this).apply {
+            text = "Stop control leases"
+            isEnabled = false
+            setOnClickListener {
+                runCatching { tin?.stopControl() }.onFailure { show("stop failed: $it") }
+                show("stopping active control leases…")
+            }
+        }
+        layout.addView(text)
+        layout.addView(stop)
+        setContentView(layout)
         Shizuku.addRequestPermissionResultListener(permissionListener)
         startSpeech()
         when {

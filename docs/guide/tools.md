@@ -13,6 +13,9 @@ Which of these an agent sees depends on the policy. `tin list --all` prints them
 |---|---|
 | `tin__doctor` | Reports whether the policy was found, how many tools it lets through, whether the approvals server is configured and reachable, and what is wrong. Reads no device data. |
 | `approval__wait` | Takes a `ticket` and keeps waiting for the owner's decision on a held call. Listed only when the approvals gate is on and a held tool exists. |
+| `lease__request` | Hub only: asks once for a short control lease over named write tools on one device. |
+| `lease__revoke` | Hub only: stops one active control lease immediately. |
+| `phone__*` / `mac__*` | Hub tools: each connected device's policy-filtered tools, namespaced by device. |
 
 ## Android system tools
 

@@ -9,8 +9,9 @@
   tools, the shortcut writer, Mac verbs defined the same way, and their parsers), `speech.rs` (speech tools, a client of `@tin-speech`).
   `marks.rs` (`system__screen_marks` / `system__tap_mark`: numbered boxes drawn on a screenshot, a grid when the tree is sparse; uses the `png` crate).
   `telemetry.rs` (one OTLP span per tool call, `[telemetry]` in the policy; no args or results in spans).
-- `android/app`: Kotlin host app `io.github.egoushka.tin`; `TinService` is the Shizuku user service, `SpeechBridge`
-  serves `@tin-speech` inside it, `SpeechService` owns the mic and the model in the app process.
+- `android/app`: Kotlin host app `io.github.egoushka.tin`; `TinService` is the Shizuku user service, runs
+  `tin serve` and (when the policy has `[hub]`) `tin agent`, `SpeechBridge` serves `@tin-speech` inside it,
+  `SpeechService` owns the mic and the model in the app process.
 - `android/speech`: speech library (no tin dependency): VAD + Parakeet through sherpa-onnx, push-to-talk, protocol.
   Its build downloads the sherpa-onnx AAR (pinned by SHA-256) into `android/speech/libs/`.
 - `bench/`: speech benchmark on the Mac (`run-all.sh`, results in `bench/results.md`).

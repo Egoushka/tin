@@ -42,3 +42,7 @@ read_only = true
 # key_file = "~/.config/tin/approvals.key"       # APPROVAL_HMAC_KEY (at least 32 bytes), mode 600
 # callback = "https://tin.mac.invalid/approvals/"
 # callback_listen = "<mac tailnet ip>:7382"
+
+# [hub]
+# url = "<hub host>:8787"
+# token_file = "~/.config/tin/hub.token"         # shared hub token, mode 600

@@ -158,7 +158,7 @@ A signed launchd/menu-bar agent running in the owner's GUI session, not a forced
 |---|---|---|
 | M0 | Mac clipboard get/set | `cargo test --test macos` passes clipboard read, held write + title, bad args before an approvals item; clippy clean. Done in this change. |
 | M1 | Hub + Mac agent core | two fake agents connect outbound; `mac__clipboard_get/set` route through hub; screenshot, AX marks and CGEvent input are typed; one lease covers an approved write sequence and expires; hub cannot bypass device deny; tests with fake devices and synthetic outputs. |
-| M2 | Phone outbound + `phone__*` | phone connects outbound without adb; `phone__*` maps the existing phone verbs; lease approval and stop work end to end; disconnecting adb leaves the hub path working. |
+| M2 | Phone outbound + `phone__*` | phone connects outbound without adb; `phone__*` maps the existing phone verbs; lease approval and stop work end to end; disconnecting adb leaves the hub path working. Done in this change. |
 | M3 | Presence v1 | presets + ambient/signal/prompt; a prompt holds and returns tap/voice to the caller; reduced motion and DND tests; event log. |
 | M4 | Presence scene DSL | schema/validator, sandboxed renderer, resource bounds and snapshot tests at 2 complexity tiers. |
 

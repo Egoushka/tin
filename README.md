@@ -143,7 +143,7 @@ On a Mac the same core serves a second backend:
 ## What it does not do
 
 - It does not run a function that can move money: the rule is checked before the allowlist and no policy entry lifts it.
-- It does not let the phone dial out to a server, and it does not serve other users or work profiles.
+- It does not let the phone listen for inbound connections; it only dials out to a configured tin hub. It does not serve other users or work profiles.
 - It does not support iOS.
 - On a Mac it does not pass App Intent parameters yet.
 - It does not change anything without a tap in the approvals app; without an approvals server such calls are refused.

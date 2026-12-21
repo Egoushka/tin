@@ -70,6 +70,11 @@ pub fn run(i: &Inputs) -> Report {
     config.push(("[speech] enabled", p.speech.enabled));
     config.push(("[notifications] show_codes", !p.notifications.show_codes.is_empty()));
     config.push(("[telemetry]", p.telemetry.is_some()));
+    config.push(("[hub]", p.hub.is_some()));
+    if let Some(h) = &p.hub {
+        config.push(("[hub] url", !h.url.is_empty()));
+        config.push(("[hub] token_file", !h.token_file.is_empty()));
+    }
 
     if policy.is_some() && functions.is_ok() {
         let listed: Vec<Subject> = verbs
@@ -88,13 +93,18 @@ pub fn run(i: &Inputs) -> Report {
         ));
     }
 
+    let readable = |path: &str| std::fs::File::open(path).is_ok();
     if let Some(a) = &p.approvals {
-        let readable = |path: &str| std::fs::File::open(path).is_ok();
         for (name, path) in [("approvals token_file", &a.token_file), ("approvals key_file", &a.key_file)] {
             checks.push((name, if readable(path) { Ok("readable".into()) } else { Err("missing or unreadable".into()) }));
         }
     } else if let Some(f) = functions.as_ref().ok().map(|f| f.iter().filter(|f| p.decide(f) == Decision::Approval).count()).filter(|n| *n > 0) {
         checks.push(("approvals", Err(format!("{f} function(s) need an approval tap but there is no [approvals] table, so calls to them are refused"))));
+    }
+    if let Some(h) = &p.hub
+        && !h.token_file.is_empty()
+    {
+        checks.push(("hub token_file", if readable(&h.token_file) { Ok("readable".into()) } else { Err("missing or unreadable".into()) }));
     }
 
     let ok = checks.iter().all(|(_, c)| c.is_ok());

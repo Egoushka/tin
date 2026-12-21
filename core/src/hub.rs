@@ -7,7 +7,7 @@ use crate::mcp::{self, annotations};
 use crate::policy::{Decision, Policy, Subject};
 use crate::redact::redact;
 use serde_json::{Map, Value, json};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -250,6 +250,12 @@ impl Hub {
             reply_err(writer, "bad token");
             return;
         }
+        if let Some(revoked) = hello.get("revoked").and_then(Value::as_array) {
+            let ids: Vec<String> = revoked.iter().filter_map(Value::as_str).map(str::to_string).collect();
+            if !ids.is_empty() {
+                self.drop_leases(&device, &ids);
+            }
+        }
         let link = self.next_link.fetch_add(1, Ordering::Relaxed);
         let conn = Arc::new(DeviceConn {
             name: device.clone(),
@@ -267,7 +273,16 @@ impl Hub {
             let mut reader = reader;
             while let Ok(Some(line)) = read_frame(&mut reader) {
                 if let Ok(msg) = serde_json::from_str::<Value>(&line) {
-                    reader_conn.fulfill(msg);
+                    if msg.get("type").and_then(Value::as_str) == Some("lease_stop") {
+                        let ids: Vec<String> = msg
+                            .get("leases")
+                            .and_then(Value::as_array)
+                            .map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect())
+                            .unwrap_or_default();
+                        reader_hub.drop_leases(&reader_device, &ids);
+                    } else {
+                        reader_conn.fulfill(msg);
+                    }
                 }
             }
             reader_conn.close();
@@ -497,17 +512,51 @@ impl Hub {
         }
     }
 
+    fn drop_leases(&self, device: &str, ids: &[String]) {
+        if ids.is_empty() {
+            return;
+        }
+        let stopped: HashSet<&str> = ids.iter().map(String::as_str).collect();
+        let mut leases = self.leases.lock().unwrap();
+        let before = leases.len();
+        leases.retain(|l| !(l.device == device && stopped.contains(l.id.as_str())));
+        if leases.len() != before {
+            eprintln!("tin hub: {device} stopped {} lease(s)", before - leases.len());
+        }
+    }
+
+    fn announce_lease(&self, device: &str, lease: &Lease) -> Result<(), String> {
+        let Some(conn) = self.device(device) else { return Err(format!("device {device} is not connected")) };
+        conn.request(
+            "lease",
+            json!({
+                "lease": lease.id,
+                "expires_at": lease.expires_at,
+                "verbs": &lease.local_names,
+            }),
+        )
+        .map(|_| ())
+    }
+
     fn lease_revoke(&self, args: &Value) -> Value {
         let Some(id) = args.get("lease").and_then(Value::as_str).filter(|s| !s.is_empty()) else {
             return tool_error("lease: a lease id is required");
         };
-        let mut leases = self.leases.lock().unwrap();
-        let now = Instant::now();
-        leases.retain(|l| l.expires > now);
-        let before = leases.len();
-        leases.retain(|l| l.id != id);
-        let removed = before != leases.len();
-        json_result(json!({ "ok": removed, "lease": id, "remaining": leases.len() }))
+        let (device, remaining) = {
+            let mut leases = self.leases.lock().unwrap();
+            let now = Instant::now();
+            leases.retain(|l| l.expires > now);
+            let device = leases.iter().find(|l| l.id == id).map(|l| l.device.clone());
+            leases.retain(|l| l.id != id);
+            (device, leases.len())
+        };
+        if let Some(device) = &device
+            && let Some(conn) = self.device(device)
+        {
+            let _ = conn.request("lease_revoke", json!({ "lease": id }));
+        }
+        let removed = device.is_some();
+        json_result(json!({ "ok": removed, "lease": id, "remaining": remaining }))
     }
 
     fn wait_for_ticket(&self, ticket: Option<&str>) -> Value {
@@ -527,14 +576,20 @@ impl Hub {
                         self.forward(&device, &local_name, &args, Some(auth))
                     }
                     Some(Pending::Lease { device, public_names, local_names, secs }) => {
-                        let lease = self.grant_lease(device, public_names, local_names, secs);
-                        json_result(json!({
-                            "status": "granted",
-                            "lease": lease.id,
-                            "device": lease.device,
-                            "verbs": lease.public_names,
-                            "expires_in_secs": secs,
-                        }))
+                        let lease = self.grant_lease(device.clone(), public_names, local_names, secs);
+                        match self.announce_lease(&device, &lease) {
+                            Ok(()) => json_result(json!({
+                                "status": "granted",
+                                "lease": lease.id,
+                                "device": lease.device,
+                                "verbs": lease.public_names,
+                                "expires_in_secs": secs,
+                            })),
+                            Err(e) => {
+                                self.drop_leases(&device, std::slice::from_ref(&lease.id));
+                                tool_error(&format!("could not arm the control lease on {device}: {e}"))
+                            }
+                        }
                     }
                     None => tool_error(&format!("{ticket} has no pending action")),
                 };

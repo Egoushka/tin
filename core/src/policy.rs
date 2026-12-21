@@ -30,6 +30,20 @@ pub struct Policy {
     #[serde(default)]
     pub notifications: NotificationsPolicy,
     pub telemetry: Option<TelemetryPolicy>,
+    #[serde(default)]
+    pub hub: Option<HubPolicy>,
+}
+
+/// `[hub]` makes `tin agent` dial the hub at `url` for this device. `token_file` holds the hub's shared token.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HubPolicy {
+    /// Hub address `host:port` the device connects outbound to.
+    pub url: String,
+    /// Device name the hub exposes (default: `phone` on Android, `mac` on macOS).
+    pub device: Option<String>,
+    /// File with the hub token, mode 600.
+    pub token_file: String,
 }
 
 /// `[telemetry]` sends one OpenTelemetry span per tool call to an OTLP/HTTP collector. Off without the table.
