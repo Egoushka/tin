@@ -149,7 +149,9 @@ Lists the `presence__*` tools: presets, templates and prompts rendered by the ti
 render plan and sends owner answers through `TinService` (a Shizuku binder), so another app cannot answer a prompt
 and no MCP tool can forge an owner event. Reduced motion, DND and dark/light are read on every poll and applied live:
 reduced motion makes transitions instant and disables haptics, DND suppresses `ambient`/`signal` presences while
-keeping prompts static and silent, and the renderer uses the Living Bento palette in light or dark.
+keeping prompts static and silent, and the renderer uses the Living Bento palette in light or dark. `intent = "scene"`
+accepts a bounded declarative vector scene (no scripts; palette tokens resolve live, springs sample to finite
+keyframes) drawn by the app's `PresenceScene` renderer.
 
 ## Sample policies
 

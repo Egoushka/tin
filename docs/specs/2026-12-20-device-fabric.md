@@ -160,7 +160,7 @@ A signed launchd/menu-bar agent running in the owner's GUI session, not a forced
 | M1 | Hub + Mac agent core | two fake agents connect outbound; `mac__clipboard_get/set` route through hub; screenshot, AX marks and CGEvent input are typed; one lease covers an approved write sequence and expires; hub cannot bypass device deny; tests with fake devices and synthetic outputs. |
 | M2 | Phone outbound + `phone__*` | phone connects outbound without adb; `phone__*` maps the existing phone verbs; lease approval and stop work end to end; disconnecting adb leaves the hub path working. Done in this change. |
 | M3 | Presence v1 | presets + ambient/signal/prompt; a prompt holds and returns tap/voice to the caller; reduced motion and DND tests; event log. Done in this change: `core/src/presence.rs`, `core/tests/presence.rs`, `@tin-presence` plus the app renderer/bridge; `cargo test --test presence` and `--test fabric` pass. |
-| M4 | Presence scene DSL | schema/validator, sandboxed renderer, resource bounds and snapshot tests at 2 complexity tiers. |
+| M4 | Presence scene DSL | schema/validator, sandboxed renderer, resource bounds and snapshot tests at 2 complexity tiers. Done in this change: `core/src/scene.rs` validates and compiles declarative vector scenes (24 primitives, keyframes/springs, constraints, palette tokens) to bounded render plans; `PresenceScene` draws them in the app; `cargo test --test scene` runs bounds, live palette/motion and two-tier snapshot checks. |
 
 ## Open decisions
 

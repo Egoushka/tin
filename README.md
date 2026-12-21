@@ -221,7 +221,9 @@ Shizuku service and draws it in `PresenceView` (presets `thinking`, `listening`,
 DND suppresses ambient and signal presences while keeping prompts static and silent; dark/light picks the palette
 on every poll. Owner answers (`tap`, `choose`, `voice`) travel back through the app's socket bridge, never through
 an MCP tool, and are logged (`presence__events`). Through the hub the tools are `phone__presence__*`; writes need
-an approval or a lease. Custom scene DSL is M4.
+an approval or a lease. `intent: "scene"` accepts a declarative vector scene (up to 24 primitives, keyframes or
+springs, anchors/constraints, no scripts) compiled by the core into a bounded palette-resolved plan and drawn by
+`PresenceScene`; snapshots cover two complexity tiers.
 
 ## Docs
 

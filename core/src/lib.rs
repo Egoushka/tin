@@ -12,6 +12,7 @@ pub mod mcp;
 pub mod metadata;
 pub mod policy;
 pub mod presence;
+pub mod scene;
 pub mod redact;
 pub mod system;
 pub mod telemetry;

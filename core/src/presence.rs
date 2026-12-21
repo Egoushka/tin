@@ -3,6 +3,7 @@
 //! choice or voice answer and returns it to the waiting caller. Every show/update/dismiss/answer/expiry goes into
 //! a bounded event log. Render plans apply the Living Bento palette, reduced motion, DND and dark/light live.
 
+use crate::scene;
 use crate::transport;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -144,6 +145,21 @@ fn accent_hex(p: &Palette, accent: &str) -> &'static str {
     }
 }
 
+fn scene_color(token: &str, p: &Palette, accent: &'static str) -> &'static str {
+    match token {
+        "none" => "none",
+        "accent" => accent,
+        "muted" => p.muted,
+        "surface" => p.surface,
+        "edge" => p.edge,
+        "needs" => p.needs,
+        "leave" => p.leave,
+        "next" => p.next,
+        "fault" => p.fault,
+        _ => p.ink,
+    }
+}
+
 #[derive(Debug, Clone)]
 struct ReplySpec {
     actions: Vec<String>,
@@ -188,6 +204,7 @@ struct Entry {
     looped: bool,
     haptics: bool,
     data: Value,
+    scene: Option<Value>,
     reply: Option<ReplySpec>,
     status: Status,
     response: Option<Response>,
@@ -214,6 +231,7 @@ struct ParsedShow {
     looped: bool,
     haptics: bool,
     data: Value,
+    scene: Option<Value>,
     reply: Option<ReplySpec>,
     lifetime: u64,
 }
@@ -248,17 +266,18 @@ impl Presence {
 
     /// The MCP tool descriptions for the `presence__*` family.
     pub fn tools() -> Vec<Value> {
-        let preset_names: Vec<&str> = PRESETS.iter().map(|p| p.name).chain(std::iter::once("template")).collect();
+        let preset_names: Vec<&str> =
+            PRESETS.iter().map(|p| p.name).chain(["template", "scene"]).collect();
         vec![
             json!({
                 "name": SHOW,
                 "title": "Show a presence on the phone",
                 "annotations": crate::mcp::annotations("Show a presence on the phone", false, false),
-                "description": "Show a preset (thinking, listening, done, needs_you, wait, celebrate, error) or a small template on the phone. `energy` is ambient (subtle, self-fading), signal (clear state change) or prompt (interactive; waits for the owner's tap, choice or voice answer, then returns it to the caller with presence__wait). Under DND ambient and signal are suppressed and prompts stay static and silent; reduced motion makes every animation a still frame.",
+                "description": "Show a preset (thinking, listening, done, needs_you, wait, celebrate, error), a small template, or a declarative scene on the phone. `energy` is ambient (subtle, self-fading), signal (clear state change) or prompt (interactive; waits for the owner's tap, choice or voice answer, then returns it to the caller with presence__wait). Under DND ambient and signal are suppressed and prompts stay static and silent; reduced motion makes every animation a still frame.",
                 "inputSchema": {
                     "type": "object",
                     "properties": {
-                        "intent": { "type": "string", "enum": preset_names, "description": "Preset name, or \"template\" with a template object." },
+                        "intent": { "type": "string", "enum": preset_names, "description": "Preset name, \"template\" with a template object, or \"scene\" with a scene object." },
                         "energy": { "type": "string", "enum": ["ambient", "signal", "prompt"], "description": "Attention level. Defaults from the preset (needs_you is a prompt, thinking/listening/wait are ambient, done/celebrate/error are signals); reply implies prompt." },
                         "data": { "type": "object", "description": "Small JSON payload for the renderer (at most 2048 bytes, depth 3)." },
                         "lifetime": { "type": "integer", "minimum": 1, "maximum": MAX_LIFETIME, "description": "Seconds until it fades or expires. Defaults: ambient 5, signal 10, prompt 120." },
@@ -289,7 +308,37 @@ impl Presence {
                             },
                             "additionalProperties": false
                         },
-                        "scene": { "type": "object", "description": "Reserved for the M4 custom scene DSL." }
+                        "scene": {
+                            "type": "object",
+                            "description": "Declarative vector scene, only with intent \"scene\". Fixed 100x100 canvas, at most 24 primitives (circle, rect, line, polyline), Living Bento palette tokens (fill/stroke: accent, ink, muted, surface, edge, needs, leave, next, fault, none), optional per-primitive `constraint` anchor, and bounded keyframe or spring animations over opacity/scale/rotate/translate_x/translate_y (and trim on polyline). Springs compile to 16 keyframes. No scripts or arbitrary colors.",
+                            "properties": {
+                                "version": { "type": "integer", "enum": [1] },
+                                "label": { "type": "string", "maxLength": MAX_TEXT },
+                                "duration_ms": { "type": "integer", "minimum": 100, "maximum": 10000 },
+                                "loop": { "type": "boolean" },
+                                "haptics": { "type": "boolean" },
+                                "constraints": {
+                                    "type": "object",
+                                    "properties": {
+                                        "fit": { "type": "string", "enum": ["contain", "fill"] },
+                                        "align": { "type": "string", "enum": ["center", "top", "bottom", "left", "right"] },
+                                        "safe_area": { "type": "number", "minimum": 0, "maximum": 20 }
+                                    },
+                                    "additionalProperties": false
+                                },
+                                "primitives": {
+                                    "type": "array",
+                                    "minItems": 1,
+                                    "maxItems": 24,
+                                    "items": {
+                                        "type": "object",
+                                        "description": "type circle (at,r), rect (at,size,radius), line (from,to) or polyline (points,closed); common fill/stroke/stroke_width/opacity/constraint/animation. Constraint anchors: canvas, center, top, bottom, left, right, top_left, top_right, bottom_left, bottom_right. Animation {kind: keyframes|spring, duration_ms, delay_ms, loop, tracks:[{prop, keys:[[at,value]]}|{prop, from, to}]} or spring stiffness/damping/mass. Props: opacity, scale, rotate, translate_x, translate_y, trim (polyline only)."
+                                    }
+                                }
+                            },
+                            "required": ["primitives"],
+                            "additionalProperties": false
+                        }
                     },
                     "required": ["intent"],
                     "additionalProperties": false
@@ -387,6 +436,7 @@ impl Presence {
             looped: parsed.looped,
             haptics: parsed.haptics,
             data: parsed.data,
+            scene: parsed.scene,
             reply: parsed.reply,
             status: Status::Active,
             response: None,
@@ -416,6 +466,9 @@ impl Presence {
         });
         if let Some(r) = reply_json {
             out["reply"] = r;
+        }
+        if args.get("scene").is_some_and(|v| !v.is_null()) {
+            out["scene"] = json!(true);
         }
         Ok(out)
     }
@@ -714,6 +767,9 @@ fn render_plan(entry: &Entry, env: RenderEnv) -> Value {
     let haptics = entry.haptics && visible && !env.reduced_motion && !env.dnd;
     let p = palette(env.dark);
     let accent = accent_hex(p, &entry.accent);
+    let scene = entry.scene.as_ref().map(|plan| {
+        scene::resolve_colors(plan, &|token| scene_color(token, p, accent))
+    });
     let remainder = entry.expires.saturating_duration_since(Instant::now()).as_secs();
     json!({
         "id": entry.id,
@@ -737,6 +793,7 @@ fn render_plan(entry: &Entry, env: RenderEnv) -> Value {
         "motion": { "animated": animated, "duration_ms": entry.duration_ms, "loop": looped },
         "haptics": haptics,
         "reply": entry.reply.as_ref().map(|r| json!({ "actions": r.actions, "choices": r.choices })),
+        "scene": scene,
         "data": entry.data,
         "created_at": entry.created_at,
         "expires_at": entry.expires_at,
@@ -746,15 +803,11 @@ fn render_plan(entry: &Entry, env: RenderEnv) -> Value {
 
 fn parse_show(args: &Value) -> Result<ParsedShow, String> {
     let m = args_object(args, &["intent", "energy", "data", "lifetime", "reply", "template", "scene"])?;
-    if let Some(scene) = m.get("scene").filter(|v| !v.is_null()) {
-        let _ = scene;
-        return Err("scene: custom scenes arrive in M4; use a preset or template".into());
-    }
     let intent = required_str(m, "intent")?;
     let preset = PRESETS.iter().find(|p| p.name == intent);
-    if preset.is_none() && intent != "template" {
+    if preset.is_none() && intent != "template" && intent != "scene" {
         return Err(format!(
-            "intent: {intent} is not a preset ({}, or \"template\")",
+            "intent: {intent} is not a preset ({}, \"template\" or \"scene\")",
             PRESETS.iter().map(|p| p.name).collect::<Vec<_>>().join(", ")
         ));
     }
@@ -773,6 +826,18 @@ fn parse_show(args: &Value) -> Result<ParsedShow, String> {
     };
     if intent == "template" && template.is_none() {
         return Err("intent \"template\" needs a template object".into());
+    }
+    let scene = match m.get("scene") {
+        None | Some(Value::Null) => None,
+        Some(v) => {
+            if intent != "scene" {
+                return Err("scene is only allowed with intent \"scene\"".into());
+            }
+            Some(scene::parse(v, 1200)?)
+        }
+    };
+    if intent == "scene" && scene.is_none() {
+        return Err("intent \"scene\" needs a scene object".into());
     }
     let explicit_energy = match m.get("energy") {
         None | Some(Value::Null) => None,
@@ -809,10 +874,38 @@ fn parse_show(args: &Value) -> Result<ParsedShow, String> {
         None | Some(Value::Null) => energy.default_lifetime(),
         Some(v) => valid_lifetime(v)?,
     };
-    let (shape, accent, text, duration_ms, looped, haptics) = match (&template, preset) {
-        (Some(t), _) => (t.shape.clone(), t.accent.clone(), t.text.clone(), t.duration_ms, t.looped, t.haptics),
-        (None, Some(p)) => (p.shape.to_string(), p.accent.to_string(), p.text.to_string(), 1200, p.looped, false),
-        (None, None) => unreachable!("checked above"),
+    let (shape, accent, text, duration_ms, looped, haptics, scene_plan) = match (&template, &scene, preset) {
+        (Some(t), _, _) => (
+            t.shape.clone(),
+            t.accent.clone(),
+            t.text.clone(),
+            t.duration_ms,
+            t.looped,
+            t.haptics,
+            None,
+        ),
+        (_, Some(s), _) => {
+            let fallback = data.get("text").and_then(Value::as_str).filter(|t| valid_text_str(t)).unwrap_or("");
+            (
+                "scene".to_string(),
+                "next".to_string(),
+                s.label.clone().unwrap_or_else(|| fallback.to_string()),
+                s.duration_ms,
+                s.looped,
+                s.haptics,
+                Some(s.plan.clone()),
+            )
+        }
+        (_, _, Some(p)) => (
+            p.shape.to_string(),
+            p.accent.to_string(),
+            p.text.to_string(),
+            1200,
+            p.looped,
+            false,
+            None,
+        ),
+        (None, None, None) => unreachable!("checked above"),
     };
     Ok(ParsedShow {
         intent: intent.to_string(),
@@ -824,6 +917,7 @@ fn parse_show(args: &Value) -> Result<ParsedShow, String> {
         looped,
         haptics,
         data,
+        scene: scene_plan,
         reply,
         lifetime,
     })

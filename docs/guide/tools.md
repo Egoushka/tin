@@ -71,7 +71,7 @@ the owner answers.
 
 | Tool | What it does |
 |---|---|
-| `presence__show` | Show a preset (`thinking`, `listening`, `done`, `needs_you`, `wait`, `celebrate`, `error`) or a small template (`shape`, `text`, `accent`, `duration_ms`, `loop`, `haptics`). `energy` is `ambient`, `signal` or `prompt`; `reply` adds tap/voice/choose actions. |
+| `presence__show` | Show a preset (`thinking`, `listening`, `done`, `needs_you`, `wait`, `celebrate`, `error`), a small template (`shape`, `text`, `accent`, `duration_ms`, `loop`, `haptics`), or a declarative scene (`intent: "scene"`). `energy` is `ambient`, `signal` or `prompt`; `reply` adds tap/voice/choose actions. |
 | `presence__update` | Change the `data`, `text` or `lifetime` of an active presence by `id`. |
 | `presence__dismiss` | Dismiss one presence by `id`, or every active presence when `id` is omitted or `"*"`. |
 | `presence__events` | Read the bounded event log (`shown`, `updated`, `answered`, `dismissed`, `expired`) newer than `since`. |
@@ -80,6 +80,15 @@ the owner answers.
 Through the hub the tools are namespaced like other device tools (`phone__presence__show`); the hub policy must
 allow them, and writes (`show`/`update`/`dismiss`) need an approval or a control lease. Owner answers never come
 from MCP: the app sends events over the local `@tin-presence` state host through the Shizuku bridge.
+
+A scene (`scene`: object, only with `intent: "scene"`) is a fixed 100×100 logical canvas of 1–24 flat vector
+primitives (`circle`, `rect`, `line`, `polyline`) using Living Bento palette tokens instead of colors (resolved
+live for dark/light), optional root `constraints` (`fit` contain/fill, `align`, `safe_area` 0–20) and per-primitive
+`constraint` anchors, plus bounded `keyframes` or `spring` animations over `opacity`, `scale`, `rotate`,
+`translate_x`, `translate_y` and (on polylines) `trim`. Springs compile to 16 sampled keyframes; there is no
+scripting. Bounds: scene JSON at most 4096 bytes, 24 primitives, 32 points per polyline, 4 tracks per primitive,
+8 keyframes per track, durations/delays 100–10,000 ms with `delay_ms + duration_ms ≤ 10,000`. Reduced motion and
+DND freeze a scene on its final pose.
 
 ## App functions and App Intents
 

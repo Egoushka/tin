@@ -2,7 +2,6 @@ package io.github.egoushka.tin
 
 import android.content.Context
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
@@ -20,8 +19,9 @@ import kotlin.math.sin
 
 /**
  * Native Presence renderer for the tin app. It draws only its own rounded card and a bounded set of shapes in the
- * Living Bento palette, never system dialogs or payment UI. The core sends a pure render plan (colors, shape, text,
- * reply, motion already resolved for reduced motion, DND and dark/light), and this view replays it.
+ * Living Bento palette, never system dialogs or payment UI. The core sends a pure render plan (colors, shape/text
+ * or a compiled scene, reply, motion already resolved for reduced motion, DND and dark/light), and this view
+ * replays it. Scenes are drawn by [PresenceScene] after the core validated every primitive and bound.
  */
 class PresenceView(context: Context) : View(context) {
     interface Listener {
@@ -44,7 +44,8 @@ class PresenceView(context: Context) : View(context) {
         }
         if (id != previous) {
             startedAt = SystemClock.uptimeMillis()
-            next?.optString("text")?.takeIf { it.isNotBlank() }?.let { contentDescription = it }
+            val label = next?.optString("text").orEmpty()
+            contentDescription = label.ifBlank { "Presence" }
         }
         choiceRects = emptyList()
         invalidate()
@@ -59,12 +60,12 @@ class PresenceView(context: Context) : View(context) {
             return
         }
         val colors = p.optJSONObject("colors") ?: JSONObject()
-        val bg = cssColor(colors.optString("bg", "#FBE4D6"))
-        val ink = cssColor(colors.optString("ink", "#1E1A2E"))
-        val muted = cssColor(colors.optString("muted", "#5E5873"))
-        val surface = cssColor(colors.optString("surface", "#FFFFFFB8"))
-        val edge = cssColor(colors.optString("edge", "#1E1A2E14"))
-        val accent = cssColor(p.optString("accent_color", colors.optString("accent", "#4B3FD8")))
+        val bg = presenceColor(colors.optString("bg", "#FBE4D6"))
+        val ink = presenceColor(colors.optString("ink", "#1E1A2E"))
+        val muted = presenceColor(colors.optString("muted", "#5E5873"))
+        val surface = presenceColor(colors.optString("surface", "#FFFFFFB8"))
+        val edge = presenceColor(colors.optString("edge", "#1E1A2E14"))
+        val accent = presenceColor(p.optString("accent_color", colors.optString("accent", "#4B3FD8")))
 
         canvas.drawColor(bg)
         val pad = dp(12f)
@@ -80,47 +81,72 @@ class PresenceView(context: Context) : View(context) {
 
         val inner = card.width() - dp(32f)
         val centerX = card.centerX()
-        val shapeY = card.top + card.height() * 0.33f
-        val shapeR = min(card.width(), card.height()) * 0.12f
-
         val motion = p.optJSONObject("motion") ?: JSONObject()
         val animated = motion.optBoolean("animated", false)
         val loop = motion.optBoolean("loop", false)
         val duration = motion.optLong("duration_ms", 1200).coerceIn(100L, 10_000L)
         val elapsed = SystemClock.uptimeMillis() - startedAt
-        val rawPhase = if (animated) {
-            if (loop) (elapsed % duration).toFloat() / duration else (elapsed.coerceAtMost(duration)).toFloat() / duration
-        } else {
-            0.25f
-        }
-        val phase = if (animated) rawPhase else 0.25f
-        drawShape(canvas, p.optString("shape", "orb"), centerX, shapeY, shapeR, accent, phase, animated)
-        if (animated && (loop || elapsed < duration)) postInvalidateOnAnimation()
-
         val text = p.optString("text", "")
-        val textY = shapeY + shapeR * 2.2f
-        paint.style = Paint.Style.FILL
-        paint.color = ink
-        textPaint.color = ink
-        textPaint.textAlign = Paint.Align.CENTER
-        textPaint.textSize = sp(20f)
-        val maxTextWidth = inner.coerceAtLeast(dp(40f))
-        while (textPaint.textSize > sp(12f) && textPaint.measureText(text) > maxTextWidth) {
-            textPaint.textSize -= sp(1f)
-        }
-        val shown = TextUtils.ellipsize(text, textPaint, maxTextWidth, TextUtils.TruncateAt.END).toString()
-        canvas.drawText(shown, centerX, textY, textPaint)
-
         val reply = p.optJSONObject("reply")
         val actions = reply?.optJSONArray("actions")
         val choices = reply?.optJSONArray("choices")
         val hasChoose = actions != null && (0 until actions.length()).any { actions.optString(it) == "choose" }
+        val scene = p.optJSONObject("scene")
+
+        val textY: Float
+        if (scene != null) {
+            val reserveText = if (text.isNotBlank()) dp(34f) else 0f
+            val reserveReply = when {
+                reply == null -> 0f
+                choices != null && choices.length() > 2 -> dp(112f)
+                else -> dp(74f)
+            }
+            val sceneRect = RectF(
+                card.left + dp(12f),
+                card.top + dp(12f),
+                card.right - dp(12f),
+                card.bottom - dp(12f) - reserveText - reserveReply,
+            )
+            if (sceneRect.width() > dp(24f) && sceneRect.height() > dp(24f)) {
+                // A non-looping scene settles on every animation's final pose once its cycle ends.
+                val moving = animated && (loop || elapsed < duration)
+                PresenceScene.draw(canvas, scene, sceneRect, elapsed, moving, paint)
+            }
+            textY = sceneRect.bottom + dp(24f)
+        } else {
+            val shapeY = card.top + card.height() * 0.33f
+            val shapeR = min(card.width(), card.height()) * 0.12f
+            val rawPhase = if (animated) {
+                if (loop) (elapsed % duration).toFloat() / duration else (elapsed.coerceAtMost(duration)).toFloat() / duration
+            } else {
+                0.25f
+            }
+            val phase = if (animated) rawPhase else 0.25f
+            drawShape(canvas, p.optString("shape", "orb"), centerX, shapeY, shapeR, accent, phase, animated)
+            textY = shapeY + shapeR * 2.2f
+        }
+        if (animated && (loop || elapsed < duration)) postInvalidateOnAnimation()
+
+        if (text.isNotEmpty()) {
+            paint.style = Paint.Style.FILL
+            paint.color = ink
+            textPaint.color = ink
+            textPaint.textAlign = Paint.Align.CENTER
+            textPaint.textSize = sp(20f)
+            val maxTextWidth = inner.coerceAtLeast(dp(40f))
+            while (textPaint.textSize > sp(12f) && textPaint.measureText(text) > maxTextWidth) {
+                textPaint.textSize -= sp(1f)
+            }
+            val shown = TextUtils.ellipsize(text, textPaint, maxTextWidth, TextUtils.TruncateAt.END).toString()
+            canvas.drawText(shown, centerX, textY, textPaint)
+        }
+
         val rects = ArrayList<Pair<RectF, String>>()
         if (hasChoose && choices != null && choices.length() > 0) {
             val chipHeight = dp(38f)
             val gap = dp(8f)
             val top = textY + dp(20f)
-            val cols = if (choices.length() <= 2) 2 else 2
+            val cols = 2
             val cellWidth = (card.width() - dp(40f) - gap) / cols
             for (i in 0 until choices.length()) {
                 val label = choices.optString(i)
@@ -229,20 +255,6 @@ class PresenceView(context: Context) : View(context) {
         }
         paint.alpha = 255
         paint.style = Paint.Style.FILL
-    }
-
-    /** Living Bento tokens are CSS #RRGGBBAA, whereas Android Color.parseColor expects #AARRGGBB. */
-    private fun cssColor(value: String): Int {
-        if (value.length == 9 && value[0] == '#') {
-            return runCatching {
-                val r = value.substring(1, 3).toInt(16)
-                val g = value.substring(3, 5).toInt(16)
-                val b = value.substring(5, 7).toInt(16)
-                val a = value.substring(7, 9).toInt(16)
-                Color.argb(a, r, g, b)
-            }.getOrDefault(Color.BLACK)
-        }
-        return runCatching { Color.parseColor(value) }.getOrDefault(Color.BLACK)
     }
 
     private fun dp(v: Float): Float = v * resources.displayMetrics.density

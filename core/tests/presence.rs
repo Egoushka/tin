@@ -107,7 +107,9 @@ fn presets_templates_and_validation() {
         (json!({ "intent": "template", "template": { "nope": 1 } }), "unknown key"),
         (json!({ "intent": "thinking", "lifetime": 0 }), "lifetime must be"),
         (json!({ "intent": "thinking", "data": [1, 2] }), "an object is required"),
-        (json!({ "intent": "thinking", "scene": { "v": 1 } }), "custom scenes arrive in M4"),
+        (json!({ "intent": "thinking", "scene": { "v": 1 } }), "scene is only allowed with intent \"scene\""),
+        (json!({ "intent": "scene" }), "intent \"scene\" needs a scene object"),
+        (json!({ "intent": "scene", "template": {} }), "template is only allowed with intent \"template\""),
         (json!({ "intent": "thinking", "extra": 1 }), "unknown argument"),
     ] {
         let r = call(&s, "presence__show", args);
