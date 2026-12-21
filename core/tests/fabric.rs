@@ -436,6 +436,63 @@ fn fabric_hub_rejects_bad_token() {
     assert!(!names.iter().any(|n| n.starts_with("other__")), "refused device never listed: {names:?}");
 }
 
+#[test]
+fn fabric_mcp_http_on_the_hub_port() {
+    use std::io::{Read, Write};
+    let (hub, _, _) = hub(HUB_POLICY);
+    let addr = hub.listen("127.0.0.1:0").unwrap();
+    let _mac = spawn_agent("mac", addr, TOKEN, DEVICE_POLICY);
+    wait_tools(&hub, &["mac__clipboard_get"]);
+
+    let http = |request: &str| -> (u16, String) {
+        let mut s = std::net::TcpStream::connect(addr).unwrap();
+        s.write_all(request.as_bytes()).unwrap();
+        let mut out = String::new();
+        s.read_to_string(&mut out).unwrap();
+        let code = out.split_whitespace().nth(1).unwrap().parse().unwrap();
+        let body = out.split("\r\n\r\n").nth(1).unwrap_or("").to_string();
+        (code, body)
+    };
+    let post = |host: &str, origin: Option<&str>, body: &Value| -> (u16, String) {
+        let origin = origin.map(|o| format!("Origin: {o}\r\n")).unwrap_or_default();
+        let body = body.to_string();
+        http(&format!(
+            "POST /mcp HTTP/1.1\r\nHost: {host}\r\n{origin}Content-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        ))
+    };
+
+    // agentgateway reaches the hub by tailnet IP; an MCP client on the tailnet can call the same port.
+    let (code, body) = post("100.64.0.4:8787", None, &json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {} }));
+    assert_eq!(code, 200, "{body}");
+    let init: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(init["result"]["serverInfo"]["name"], "tin-hub");
+
+    let (code, body) = post("127.0.0.1:8787", None, &json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {} }));
+    assert_eq!(code, 200, "{body}");
+    let listed: Value = serde_json::from_str(&body).unwrap();
+    assert!(listed["result"]["tools"].as_array().unwrap().iter().any(|t| t["name"] == "mac__clipboard_get"), "{body}");
+
+    let call = json!({ "jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": { "name": "mac__clipboard_get", "arguments": {} } });
+    let (code, body) = post("100.64.0.4:8787", None, &call);
+    assert_eq!(code, 200, "{body}");
+    let result: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(result["result"]["isError"], false, "{body}");
+    assert!(result["result"]["content"][0]["text"].as_str().unwrap().contains("waymark.lab.hrabovskyi.online"));
+
+    // No browser rebinding or cross-site post on the shared port.
+    let (code, _) = post("evil.example:8787", None, &call);
+    assert_eq!(code, 403, "non-IP Host must be refused");
+    let (code, _) = post("100.64.0.4:8787", Some("https://evil.example"), &call);
+    assert_eq!(code, 403, "foreign Origin must be refused");
+
+    let (code, body) = http("GET /health HTTP/1.1\r\nHost: 100.64.0.4:8787\r\nConnection: close\r\n\r\n");
+    assert_eq!(code, 200, "{body}");
+    assert_eq!(body, "{\"ok\":true}");
+    let (code, _) = http("POST /approvals/decision HTTP/1.1\r\nHost: 100.64.0.4:8787\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}");
+    assert_eq!(code, 404, "the hub port exposes no decision callback");
+}
+
 const PRESENCE_HUB_POLICY: &str = r#"
 [[allow]]
 package = "phone"

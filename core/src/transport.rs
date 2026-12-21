@@ -126,7 +126,7 @@ pub fn serve_http(server: Arc<Server>, listener: UnixListener) -> std::io::Resul
         let server = server.clone();
         std::thread::spawn(move || {
             let gate = server.gate();
-            let result = stream.try_clone().and_then(|r| handle_connection(Some(&server), gate, r, stream, Routes::All));
+            let result = stream.try_clone().and_then(|r| handle_connection(Some(Endpoint::Server(&server)), gate, r, stream, Routes::All));
             if let Err(e) = result
                 && !matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut)
             {
@@ -152,7 +152,7 @@ pub fn serve_decisions(server: Arc<Server>, listener: TcpListener) -> std::io::R
         let server = server.clone();
         std::thread::spawn(move || {
             let gate = server.gate();
-            let result = stream.try_clone().and_then(|r| handle_connection(Some(&server), gate, r, stream, Routes::DecisionOnly));
+            let result = stream.try_clone().and_then(|r| handle_connection(Some(Endpoint::Server(&server)), gate, r, stream, Routes::DecisionOnly));
             if let Err(e) = result {
                 eprintln!("tin: decision connection: {e}");
             }
@@ -183,10 +183,23 @@ pub fn serve_gate_decisions(gate: Arc<crate::gate::Gate>, listener: TcpListener)
     Ok(())
 }
 
+/// Serves one MCP HTTP connection on the hub's TCP port. The same port also accepts the newline-delimited agent
+/// handshake; the hub sniffs the first byte and sends HTTP requests here.
+pub fn serve_hub_connection(hub: &crate::hub::Hub, read: impl Read, writer: impl Write) -> std::io::Result<()> {
+    handle_connection(Some(Endpoint::Hub(hub)), None, read, writer, Routes::Hub)
+}
+
+#[derive(Clone, Copy)]
+enum Endpoint<'a> {
+    Server(&'a Server),
+    Hub(&'a crate::hub::Hub),
+}
+
 #[derive(Clone, Copy, PartialEq)]
 enum Routes {
     All,
     DecisionOnly,
+    Hub,
 }
 
 /// Largest request body accepted; a tool call's arguments are a few hundred bytes.
@@ -212,6 +225,22 @@ fn host_allowed(host: &str) -> bool {
     matches!(name.as_deref(), Some("127.0.0.1" | "localhost" | "[::1]"))
 }
 
+/// Hub HTTP sits behind agentgateway and is reached by IP on the tailnet (`100.64.0.4:PORT`); browsers sending a
+/// DNS name are refused. An absent Host stays allowed for the built-in health probe shape.
+fn host_allowed_for(routes: Routes, host: &str) -> bool {
+    if host_allowed(host) {
+        return true;
+    }
+    if routes != Routes::Hub {
+        return false;
+    }
+    let bare = match host.strip_prefix('[') {
+        Some(rest) => rest.split_once(']').map(|(h, _)| h).unwrap_or(""),
+        None => host.split(':').next().unwrap_or(""),
+    };
+    bare.parse::<std::net::IpAddr>().is_ok()
+}
+
 /// An `Origin` header that names a loopback page; anything else is a web page on another site.
 fn origin_allowed(origin: &str) -> bool {
     let Some(rest) = origin.strip_prefix("http://") else { return false };
@@ -234,19 +263,22 @@ fn add_trace_context(msg: &mut Value, traceparent: Option<&str>, run_id: Option<
     }
 }
 
-fn trace_and_handle(server: &Server, msg: &mut Value, traceparent: Option<&str>, run_id: Option<&str>) -> Option<Value> {
+fn trace_and_handle(endpoint: Endpoint, msg: &mut Value, traceparent: Option<&str>, run_id: Option<&str>) -> Option<Value> {
     add_trace_context(msg, traceparent, run_id);
-    server.handle(msg)
+    match endpoint {
+        Endpoint::Server(server) => server.handle(msg),
+        Endpoint::Hub(hub) => hub.handle(msg),
+    }
 }
 
 /// Serves one HTTP connection on any stream (tests).
 pub fn serve_connection(server: &Server, read: impl Read, writer: impl Write) -> std::io::Result<()> {
-    handle_connection(Some(server), server.gate(), read, writer, Routes::All)
+    handle_connection(Some(Endpoint::Server(server)), server.gate(), read, writer, Routes::All)
 }
 
 /// HTTP/1.1 with keep-alive: one request after another on the same connection until the client closes.
 fn handle_connection(
-    server: Option<&Server>,
+    endpoint: Option<Endpoint>,
     gate: Option<&crate::gate::Gate>,
     read: impl Read,
     mut writer: impl Write,
@@ -310,8 +342,11 @@ fn handle_connection(
             return Ok(());
         }
         match (method.as_str(), path) {
-            ("POST", "/approvals/decision") => {
-                let gate = gate.or_else(|| server.and_then(|s| s.gate()));
+            ("POST", "/approvals/decision") if routes != Routes::Hub => {
+                let gate = gate.or_else(|| match endpoint {
+                    Some(Endpoint::Server(server)) => server.gate(),
+                    _ => None,
+                });
                 match gate {
                     Some(gate) => {
                         let (code, reply) = gate.decide(&body);
@@ -322,7 +357,7 @@ fn handle_connection(
             }
             // A browser can reach this socket through `adb forward`: refuse other sites' pages (Origin, and Host for DNS
             // rebinding) and the no-preflight content types a cross-site form or fetch can send.
-            ("POST", "/mcp") if origin.as_deref().is_some_and(|o| !origin_allowed(o)) || host.as_deref().is_some_and(|h| !host_allowed(h)) => {
+            ("POST", "/mcp") if origin.as_deref().is_some_and(|o| !origin_allowed(o)) || host.as_deref().is_some_and(|h| !host_allowed_for(routes, h)) => {
                 respond(&mut writer, 403, "Forbidden", None)?;
                 return Ok(());
             }
@@ -330,8 +365,8 @@ fn handle_connection(
                 respond(&mut writer, 415, "Unsupported Media Type", None)?;
                 return Ok(());
             }
-            ("POST", "/mcp") => match (server, serde_json::from_slice::<Value>(&body)) {
-                (Some(server), Ok(mut msg)) => match trace_and_handle(server, &mut msg, traceparent.as_deref(), run_id.as_deref()) {
+            ("POST", "/mcp") => match (endpoint, serde_json::from_slice::<Value>(&body)) {
+                (Some(endpoint), Ok(mut msg)) => match trace_and_handle(endpoint, &mut msg, traceparent.as_deref(), run_id.as_deref()) {
                     Some(reply) => respond(&mut writer, 200, "OK", Some(&reply.to_string()))?,
                     None => respond(&mut writer, 202, "Accepted", None)?,
                 },

@@ -17,7 +17,8 @@ const USAGE: &str = "usage:
   tin shortcut BUNDLE_ID INTENT [--out DIR]             macOS: write the signed shortcut that runs one App Intent;
                                                         open it once to add it to Shortcuts
   tin hub --listen ADDR --token-file FILE [--policy FILE]
-                                                        one MCP endpoint for connected phone/Mac agents; routes
+                                                        one MCP endpoint for connected phone/Mac agents (HTTP /mcp
+                                                        on the same port as the outbound agent handshake); routes
                                                         phone__* and mac__* tools, holds writes for approvals, grants
                                                         short control leases (lease__request)
   tin agent [--hub ADDR] [--device NAME] [--token-file FILE] [--policy FILE] [--control-socket NAME]

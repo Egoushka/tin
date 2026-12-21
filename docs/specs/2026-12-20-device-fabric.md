@@ -165,7 +165,9 @@ A signed launchd/menu-bar agent running in the owner's GUI session, not a forced
 ## Open decisions
 
 1. Hub transport: agentgateway route with a new `tin` stack on nickel, or a standalone stack port. Starting
-   recommendation: agentgateway `/mcp/tin` backed by a small tin hub service.
+   recommendation: agentgateway `/mcp/tin` backed by a small tin hub service. **Resolved in code:** `tin hub` serves
+   MCP HTTP `/mcp` and `GET /health` on the same port as the outbound agent handshake, so one tailnet-bound stack port
+   serves both; agentgateway adds the client API key.
 2. Lease defaults: 10-minute duration and which verbs are leaseable; clipboard write and typing are the
    first candidates for exclusion.
 3. Presence renderer home: tin app first, Tin Home tile later; share with Wardroom when its runtime is

@@ -229,8 +229,29 @@ impl Hub {
     fn handle_stream(self: Arc<Self>, stream: TcpStream) {
         stream.set_nodelay(true).ok();
         stream.set_write_timeout(Some(Duration::from_secs(10))).ok();
-        let Ok(writer) = stream.try_clone() else { return };
-        let mut reader = BufReader::new(stream);
+        let Ok(read) = stream.try_clone() else { return };
+        let mut reader = BufReader::new(read);
+        // Agents open with a JSON `hello` object; MCP clients and agentgateway send HTTP. Sniff the first byte
+        // without consuming it so both share one tailnet port.
+        let first = match reader.fill_buf() {
+            Ok(buf) => buf.iter().copied().find(|b| !b.is_ascii_whitespace()),
+            Err(_) => return,
+        };
+        match first {
+            Some(b'{') => self.handle_agent_stream(stream, reader),
+            Some(_) => {
+                stream.set_read_timeout(Some(Duration::from_secs(60))).ok();
+                if let Err(e) = crate::transport::serve_hub_connection(&self, reader, stream)
+                    && !matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut)
+                {
+                    eprintln!("tin hub: connection: {e}");
+                }
+            }
+            None => {}
+        }
+    }
+
+    fn handle_agent_stream(self: Arc<Self>, writer: TcpStream, mut reader: BufReader<TcpStream>) {
         let line = match read_frame(&mut reader) {
             Ok(Some(l)) => l,
             _ => return,

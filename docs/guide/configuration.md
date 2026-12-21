@@ -30,7 +30,7 @@ Every command takes `--platform android|macos`. The default is the platform tin 
 
 A missing policy file is not an error: tin prints `no policy at <path>; every function is denied` and serves nothing.
 
-The MCP endpoint is `POST /mcp`. `GET /health` returns `{"ok":true}`. A request whose `Origin` or `Host` is not loopback gets 403, so a web page cannot drive it.
+The MCP endpoint is `POST /mcp`. `GET /health` returns `{"ok":true}`. On the local phone/Mac socket, a request whose `Origin` or `Host` is not loopback gets 403, so a web page cannot drive it. On the hub port, an IP-literal `Host` (the tailnet address agentgateway targets) is also accepted; DNS names and foreign `Origin` values still get 403.
 
 ## Allow rules
 
@@ -105,6 +105,12 @@ url = "<hub-host>:8787"
 device = "phone"                                 # default: phone on Android, mac on macOS
 token_file = "/data/local/tmp/tin/hub.token"      # the shared hub token, mode 600
 ```
+
+The hub's one TCP port serves both roles. Devices connect outbound and send the JSON `hello` handshake; MCP clients
+(usually through agentgateway at `/mcp/tin`, targeting `http://<hub-host>:8787/mcp`) use MCP streamable HTTP on the
+same port, with `GET /health` for probes. HTTP requests must come from `127.0.0.1`/`localhost` or an IP literal Host
+(the tailnet address agentgateway targets), and a foreign `Origin` is refused with 403. Put the hub on the tailnet
+only: the device token authenticates agents, while the gateway's API key authenticates MCP clients.
 
 On the phone the tin app reads `[hub]` from the policy and starts `tin agent` beside `tin serve` automatically; the Stop control leases button and `tin stop` cancel active leases locally. On a Mac run `tin agent` (it reads `[hub]`) or list the device in the hub's own policy with `[[allow]] package = "phone"` / `package = "mac"` rules naming the verb. The hub token lives in its own file, never in the policy.
 
