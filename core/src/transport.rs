@@ -297,7 +297,7 @@ fn handle_connection(
         let (method, path) = (parts.next().unwrap_or("").to_string(), parts.next().unwrap_or("").to_string());
         let mut content_length = 0usize;
         let mut close = false;
-        let (mut origin, mut host, mut ctype) = (None, None, None);
+        let (mut origin, mut host, mut ctype, mut authorization) = (None, None, None, None);
         let (mut traceparent, mut run_id) = (None, None);
         let mut headers = 0;
         loop {
@@ -324,6 +324,7 @@ fn handle_connection(
                     "origin" => origin = Some(v.trim().to_string()),
                     "host" => host = Some(v.trim().to_string()),
                     "content-type" => ctype = Some(v.trim().to_string()),
+                    "authorization" => authorization = Some(v.trim().to_string()),
                     "traceparent" => traceparent = Some(v.trim().to_string()),
                     "x-run-id" => run_id = Some(v.trim().to_string()),
                     _ => {}
@@ -365,6 +366,10 @@ fn handle_connection(
                 respond(&mut writer, 415, "Unsupported Media Type", None)?;
                 return Ok(());
             }
+            ("POST", "/mcp") if matches!(endpoint, Some(Endpoint::Hub(hub)) if !hub.mcp_authorized(authorization.as_deref())) => {
+                respond(&mut writer, 401, "Unauthorized", None)?;
+                return Ok(());
+            }
             ("POST", "/mcp") => match (endpoint, serde_json::from_slice::<Value>(&body)) {
                 (Some(endpoint), Ok(mut msg)) => match trace_and_handle(endpoint, &mut msg, traceparent.as_deref(), run_id.as_deref()) {
                     Some(reply) => respond(&mut writer, 200, "OK", Some(&reply.to_string()))?,
@@ -389,8 +394,13 @@ fn reason(code: u16) -> &'static str {
         200 => "OK",
         400 => "Bad Request",
         401 => "Unauthorized",
+        403 => "Forbidden",
         404 => "Not Found",
+        405 => "Method Not Allowed",
         409 => "Conflict",
+        413 => "Payload Too Large",
+        415 => "Unsupported Media Type",
+        431 => "Request Header Fields Too Large",
         _ => "",
     }
 }

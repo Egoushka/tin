@@ -180,6 +180,7 @@ impl DeviceConn {
 
 pub struct Hub {
     token: String,
+    mcp_token: Option<String>,
     policy: Policy,
     gate: Option<Arc<Gate>>,
     devices: RwLock<HashMap<String, Arc<DeviceConn>>>,
@@ -193,6 +194,7 @@ impl Hub {
     pub fn new(policy: Policy, token: impl Into<String>, gate: Option<Arc<Gate>>) -> Self {
         Self {
             token: token.into(),
+            mcp_token: None,
             policy,
             gate,
             devices: RwLock::new(HashMap::new()),
@@ -201,6 +203,24 @@ impl Hub {
             next_link: AtomicU64::new(1),
             next_lease: AtomicU64::new(1),
         }
+    }
+
+    /// Requires `Authorization: Bearer <token>` on MCP HTTP requests when set. Device agents still authenticate with
+    /// their own hello token; this keeps direct tailnet callers from bypassing the gateway's client keys.
+    pub fn with_mcp_token(mut self, token: Option<String>) -> Self {
+        self.mcp_token = token.filter(|t| !t.is_empty());
+        self
+    }
+
+    /// Whether an MCP HTTP `Authorization` header may call `/mcp`. No configured token means open (local/dev).
+    pub fn mcp_authorized(&self, authorization: Option<&str>) -> bool {
+        let Some(expected) = self.mcp_token.as_deref() else { return true };
+        let Some(given) = authorization.and_then(|h| h.strip_prefix("Bearer ")) else { return false };
+        let (a, b) = (given.trim().as_bytes(), expected.as_bytes());
+        if a.len() != b.len() {
+            return false;
+        }
+        a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
     }
 
     pub fn gate(&self) -> Option<Arc<Gate>> {

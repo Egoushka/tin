@@ -110,7 +110,9 @@ The hub's one TCP port serves both roles. Devices connect outbound and send the 
 (usually through agentgateway at `/mcp/tin`, targeting `http://<hub-host>:8787/mcp`) use MCP streamable HTTP on the
 same port, with `GET /health` for probes. HTTP requests must come from `127.0.0.1`/`localhost` or an IP literal Host
 (the tailnet address agentgateway targets), and a foreign `Origin` is refused with 403. Put the hub on the tailnet
-only: the device token authenticates agents, while the gateway's API key authenticates MCP clients.
+only. Set `TIN_HUB_MCP_TOKEN` in the hub process environment to require `Authorization: Bearer <token>` on HTTP
+`/mcp`; agentgateway sends it as `backendAuth`, so a direct tailnet caller cannot bypass the gateway's client keys.
+Device agents still authenticate with the device token in their `hello` handshake.
 
 On the phone the tin app reads `[hub]` from the policy and starts `tin agent` beside `tin serve` automatically; the Stop control leases button and `tin stop` cancel active leases locally. On a Mac run `tin agent` (it reads `[hub]`) or list the device in the hub's own policy with `[[allow]] package = "phone"` / `package = "mac"` rules naming the verb. The hub token lives in its own file, never in the policy.
 

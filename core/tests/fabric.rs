@@ -493,6 +493,31 @@ fn fabric_mcp_http_on_the_hub_port() {
     assert_eq!(code, 404, "the hub port exposes no decision callback");
 }
 
+#[test]
+fn fabric_mcp_http_requires_configured_bearer() {
+    use std::io::{Read, Write};
+    let hub = Arc::new(Hub::new(Policy::from_toml(HUB_POLICY).unwrap(), TOKEN, None).with_mcp_token(Some("mcp-test-secret".into())));
+    let addr = hub.listen("127.0.0.1:0").unwrap();
+    let send = |auth: Option<&str>| -> u16 {
+        let auth = auth.map(|a| format!("Authorization: {a}\r\n")).unwrap_or_default();
+        let body = json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {} }).to_string();
+        let mut s = std::net::TcpStream::connect(addr).unwrap();
+        write!(
+            s,
+            "POST /mcp HTTP/1.1\r\nHost: 100.64.0.4:8787\r\n{auth}Content-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        )
+        .unwrap();
+        let mut out = String::new();
+        s.read_to_string(&mut out).unwrap();
+        out.split_whitespace().nth(1).unwrap().parse().unwrap()
+    };
+    assert_eq!(401, send(None), "missing bearer");
+    assert_eq!(401, send(Some("Bearer wrong")), "wrong bearer");
+    assert_eq!(401, send(Some("Basic mcp-test-secret")), "wrong scheme");
+    assert_eq!(200, send(Some("Bearer mcp-test-secret")), "right bearer");
+}
+
 const PRESENCE_HUB_POLICY: &str = r#"
 [[allow]]
 package = "phone"

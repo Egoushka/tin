@@ -20,7 +20,8 @@ const USAGE: &str = "usage:
                                                         one MCP endpoint for connected phone/Mac agents (HTTP /mcp
                                                         on the same port as the outbound agent handshake); routes
                                                         phone__* and mac__* tools, holds writes for approvals, grants
-                                                        short control leases (lease__request)
+                                                        short control leases (lease__request); TIN_HUB_MCP_TOKEN in the
+                                                        environment requires that bearer on HTTP /mcp
   tin agent [--hub ADDR] [--device NAME] [--token-file FILE] [--policy FILE] [--control-socket NAME]
                                                         connect this device's policy-filtered tools outbound to a hub;
                                                         falls back to [hub] url/device/token_file in the policy
@@ -134,7 +135,11 @@ fn main() {
                 },
                 None => None,
             };
-            let hub = Arc::new(tin_core::hub::Hub::new(policy, token, gate.clone()));
+            let mcp_token = std::env::var("TIN_HUB_MCP_TOKEN").ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+            if mcp_token.is_some() {
+                eprintln!("tin hub: MCP HTTP bearer authentication is on");
+            }
+            let hub = Arc::new(tin_core::hub::Hub::new(policy, token, gate.clone()).with_mcp_token(mcp_token));
             if let (Some(addr), Some(g)) = (callback, gate) {
                 let listener = std::net::TcpListener::bind(&addr).map_err(|e| format!("bind {addr}: {e}"))?;
                 eprintln!("tin hub: approvals callback on {addr}");
