@@ -116,9 +116,10 @@ tin doctor --platform macos --policy policy.toml
 `tin doctor` prints a report you can paste into an issue (setting names only, never values; it sends nothing) and exits
 1 when a check fails. `tin --version` names the version and commit.
 
-The phone app is the APK of the [latest release](https://github.com/Egoushka/tin/releases/latest):
+The phone app is the APK of the [latest release](https://github.com/Egoushka/tin/releases/latest). The steps below need
+a phone, so CI does not run them.
 
-```sh
+```text
 curl -fLO https://github.com/Egoushka/tin/releases/latest/download/tin-release.apk && adb install tin-release.apk
 ```
 
@@ -126,7 +127,7 @@ The app also needs [Shizuku](https://github.com/RikkaApps/Shizuku/releases) inst
 pushes the demo policy, starts Shizuku and tin, and forwards the port for an MCP client (see
 [On an Android phone](#on-an-android-phone)):
 
-```sh
+```text
 curl -fLO https://raw.githubusercontent.com/Egoushka/tin/main/examples/demo-policy.toml
 adb shell mkdir -p /data/local/tmp/tin
 adb push demo-policy.toml /data/local/tmp/tin/policy.toml

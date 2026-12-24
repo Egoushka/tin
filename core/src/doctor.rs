@@ -167,7 +167,7 @@ fn is_host_char(c: char) -> bool {
     c.is_ascii_alphanumeric() || matches!(c, '.' | '-')
 }
 
-/// Masks private IPv4 addresses, `.lab` / `.ts.net` style names and the host of a URL that has no public name.
+/// Masks private IPv4 addresses, `.lab` / `.ts.net` style names and names with no dot used as a URL host or before a port.
 fn mask_hosts(text: &str) -> String {
     let mut out = String::new();
     let mut rest = text;
@@ -184,9 +184,7 @@ fn mask_hosts(text: &str) -> String {
         let name = token.trim_end_matches('.');
         if is_private_ipv4(name) {
             out.push_str("[private-address]");
-        } else if is_private_name(name)
-            || (gap.ends_with("://") && !name.is_empty() && !name.contains('.') && name != "localhost")
-        {
+        } else if is_private_name(name) || is_bare_host(name, gap, &tail[end..]) {
             out.push_str("[private-host]");
         } else {
             out.push_str(name);
@@ -195,6 +193,29 @@ fn mask_hosts(text: &str) -> String {
         rest = &tail[end..];
     }
     out
+}
+
+/// A name with no dot that is used as a host: after `://`, or before a port (`nickel:8787`).
+fn is_bare_host(name: &str, before: &str, after: &str) -> bool {
+    if name.is_empty() || name.contains('.') || name == "localhost" {
+        return false;
+    }
+    before.ends_with("://") || (name.contains(|c: char| c.is_ascii_alphabetic()) && starts_with_port(after))
+}
+
+/// `:<port>` and nothing that would make it a group of an IPv6 address.
+fn starts_with_port(text: &str) -> bool {
+    let Some(rest) = text.strip_prefix(':') else {
+        return false;
+    };
+    let after = rest.trim_start_matches(|c: char| c.is_ascii_digit());
+    let mut next = after.chars();
+    let ends_there = match next.next() {
+        Some(':') => !next.next().is_some_and(|c| c == ':' || c.is_ascii_hexdigit()),
+        Some(c) => !c.is_ascii_alphanumeric(),
+        None => true,
+    };
+    ends_there && rest[..rest.len() - after.len()].parse::<u16>().is_ok()
 }
 
 /// Masks IPv6 addresses that are not public. Runs before `redact`, which would split an address at its colons.
