@@ -195,12 +195,14 @@ fn mask_hosts(text: &str) -> String {
     out
 }
 
-/// A name with no dot that is used as a host: after `://`, or before a port (`nickel:8787`).
+/// A name with no dot that is used as a host: after `://`, or before a port (`myhost:8787`).
 fn is_bare_host(name: &str, before: &str, after: &str) -> bool {
     if name.is_empty() || name.contains('.') || name == "localhost" {
         return false;
     }
-    before.ends_with("://") || (name.contains(|c: char| c.is_ascii_alphabetic()) && starts_with_port(after))
+    // After a lone colon the "name" may be a group of an IPv6 address (`2001:db8::a:1`), not a host.
+    before.ends_with("://")
+        || (!before.ends_with(':') && name.contains(|c: char| c.is_ascii_alphabetic()) && starts_with_port(after))
 }
 
 /// `:<port>` and nothing that would make it a group of an IPv6 address.
