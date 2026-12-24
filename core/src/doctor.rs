@@ -180,13 +180,18 @@ fn mask_hosts(text: &str) -> String {
         }
         let end = tail.find(|c: char| !is_host_char(c)).unwrap_or(tail.len());
         let token = &tail[..end];
-        if is_private_ipv4(token) {
+        // A full stop that ends a sentence is not part of the name or address.
+        let name = token.trim_end_matches('.');
+        if is_private_ipv4(name) {
             out.push_str("[private-address]");
-        } else if is_private_name(token) || (gap.ends_with("://") && !token.contains('.') && token != "localhost") {
+        } else if is_private_name(name)
+            || (gap.ends_with("://") && !name.is_empty() && !name.contains('.') && name != "localhost")
+        {
             out.push_str("[private-host]");
         } else {
-            out.push_str(token);
+            out.push_str(name);
         }
+        out.push_str(&token[name.len()..]);
         rest = &tail[end..];
     }
     out
@@ -216,12 +221,19 @@ fn mask_private_ipv6(text: &str) -> String {
         if address.ends_with(':') && !address.ends_with("::") {
             address = &address[..address.len() - 1];
         }
-        if is_private_ipv6(address) {
-            out.push_str(&run[..lead]);
-            out.push_str("[private-address]");
-            out.push_str(&run[lead + address.len()..]);
+        // A label that is itself hex (`db:fd00::5`) reads as the address's first group, so try without it too.
+        let from = if is_private_ipv6(address) {
+            Some(0)
         } else {
-            out.push_str(run);
+            address.find(':').map(|colon| colon + 1).filter(|&from| is_private_ipv6(&address[from..]))
+        };
+        match from {
+            Some(from) => {
+                out.push_str(&run[..lead + from]);
+                out.push_str("[private-address]");
+                out.push_str(&run[lead + address.len()..]);
+            }
+            None => out.push_str(run),
         }
         rest = after;
     }

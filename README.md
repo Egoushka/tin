@@ -60,7 +60,7 @@ adb shell am start -n io.github.egoushka.tin/.MainActivity   # tap "Allow" in Sh
 adb forward tcp:7381 localabstract:tin
 ```
 
-To skip the build, install `tin-<version>.apk` from the [latest release](https://github.com/Egoushka/tin/releases/latest)
+To skip the build, install `tin-release.apk` (labelled `tin-<version>.apk`) from the [latest release](https://github.com/Egoushka/tin/releases/latest)
 (or follow it with Obtainium, APK filter `tin-.*\.apk`; see [docs/home-updates.md](docs/home-updates.md)). It is signed
 with the same key as Home, which Home's voice binding needs. A debug build from here has another signer: uninstall one before installing the other.
 
@@ -96,7 +96,7 @@ open "tin com.sindresorhus.Week-Number.GetWeekNumberIntent.shortcut"   # tap Add
 
 ## Install
 
-The command line builds from source with Rust (the releases carry no desktop binary):
+The command line builds from source with Rust and a C compiler (the releases carry no desktop binary):
 
 ```sh
 cargo install --locked --git https://github.com/Egoushka/tin tin-core
@@ -119,6 +119,8 @@ The phone app is the APK of the [latest release](https://github.com/Egoushka/tin
 ```sh
 curl -fLO https://github.com/Egoushka/tin/releases/latest/download/tin-release.apk && adb install tin-release.apk
 ```
+
+The app also needs Shizuku and a policy: continue from the Shizuku line in [On an Android phone](#on-an-android-phone).
 
 ## What it does
 

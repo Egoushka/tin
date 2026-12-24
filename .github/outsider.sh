@@ -58,7 +58,6 @@ actual=$("${sha[@]}" "$work/$apk" | cut -d ' ' -f 1)
 [ "$actual" = "${digest#sha256:}" ] || fail "$apk does not match the sha256 that release $tag publishes"
 echo "verified: $apk $digest"
 
-
 echo "== Rust toolchain (the one prerequisite the README names), installed the way rustup.rs says"
 curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --no-modify-path >/dev/null \
   || fail "the rustup installer failed"
