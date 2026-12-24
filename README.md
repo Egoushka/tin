@@ -102,6 +102,8 @@ The command line builds from source with Rust and a C compiler (the releases car
 cargo install --locked --git https://github.com/Egoushka/tin tin-core
 ```
 
+This builds the `main` branch; add `--tag` with a release's tag to build that release.
+
 First run, in an empty directory: allow one read-only tool, list what an agent may use, then check the setup. On a
 computer that is not a phone, pass `--platform macos`, as here (Linux included).
 
@@ -120,7 +122,18 @@ The phone app is the APK of the [latest release](https://github.com/Egoushka/tin
 curl -fLO https://github.com/Egoushka/tin/releases/latest/download/tin-release.apk && adb install tin-release.apk
 ```
 
-The app also needs Shizuku and a policy: continue from the Shizuku line in [On an Android phone](#on-an-android-phone).
+The app also needs [Shizuku](https://github.com/RikkaApps/Shizuku/releases) installed on the phone, and a policy. This
+pushes the demo policy, starts Shizuku and tin, and forwards the port for an MCP client (see
+[On an Android phone](#on-an-android-phone)):
+
+```sh
+curl -fLO https://raw.githubusercontent.com/Egoushka/tin/main/examples/demo-policy.toml
+adb shell mkdir -p /data/local/tmp/tin
+adb push demo-policy.toml /data/local/tmp/tin/policy.toml
+adb shell "$(adb shell pm path moe.shizuku.privileged.api | sed 's/package://; s/base.apk//')lib/arm64/libshizuku.so"
+adb shell am start -n io.github.egoushka.tin/.MainActivity   # tap "Allow" in Shizuku's dialog
+adb forward tcp:7381 localabstract:tin
+```
 
 ## What it does
 

@@ -218,7 +218,7 @@ fn mask_private_ipv6(text: &str) -> String {
         // A single colon or a full stop around the address is punctuation.
         let lead = usize::from(run.starts_with(':') && !run.starts_with("::"));
         let mut address = run[lead..].trim_end_matches('.');
-        if address.ends_with(':') && !address.ends_with("::") {
+        if address.ends_with(":::") || (address.ends_with(':') && !address.ends_with("::")) {
             address = &address[..address.len() - 1];
         }
         // A label that is itself hex (`db:fd00::5`) reads as the address's first group, so try without it too.
