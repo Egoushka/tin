@@ -42,17 +42,6 @@ cargo build
 cargo test --test bridge policy_
 ```
 
-### Install and check
-
-The phone app is the `tin-*.apk` of the [latest release](https://github.com/Egoushka/tin/releases/latest). The
-command line builds from source with Rust, and `tin doctor` prints a report you can paste into an issue (setting
-names only, never values; it sends nothing):
-
-```sh
-cargo install --locked --git https://github.com/Egoushka/tin tin-core
-tin doctor --platform macos
-```
-
 ### On an Android phone
 
 These steps need a phone, so CI does not run them.
@@ -103,6 +92,32 @@ An MCP client runs `target/debug/tin serve --stdio`. To call an intent, write it
 ```text
 ./target/debug/tin shortcut com.sindresorhus.Week-Number GetWeekNumberIntent --out .
 open "tin com.sindresorhus.Week-Number.GetWeekNumberIntent.shortcut"   # tap Add Shortcut
+```
+
+## Install
+
+The command line builds from source with Rust (the releases carry no desktop binary):
+
+```sh
+cargo install --locked --git https://github.com/Egoushka/tin tin-core
+```
+
+First run, in an empty directory: allow one read-only tool, list what an agent may use, then check the setup. On a
+computer that is not a phone, pass `--platform macos`, as here (Linux included).
+
+```sh
+printf '[[allow]]\npackage = "system"\nfunction = "memory"\n' > policy.toml
+tin list --platform macos --policy policy.toml      # allow     system__memory   ...
+tin doctor --platform macos --policy policy.toml
+```
+
+`tin doctor` prints a report you can paste into an issue (setting names only, never values; it sends nothing) and exits
+1 when a check fails. `tin --version` names the version and commit.
+
+The phone app is the APK of the [latest release](https://github.com/Egoushka/tin/releases/latest):
+
+```sh
+curl -fLO https://github.com/Egoushka/tin/releases/latest/download/tin-release.apk && adb install tin-release.apk
 ```
 
 ## What it does

@@ -101,4 +101,4 @@ Fix: `adb uninstall` the installed one, then install the other.
 
 ## Report a problem
 
-Open an issue at [github.com/Egoushka/tin/issues/new/choose](https://github.com/Egoushka/tin/issues/new/choose). Include the tin version, the phone model and Android version (or the Mac and macOS version), the command or tool call, and the output with the `tin__doctor` report.
+Open an issue at [github.com/Egoushka/tin/issues/new/choose](https://github.com/Egoushka/tin/issues/new/choose). Run `tin doctor` (on the phone: `adb shell /data/local/tmp/tin/bin/tin doctor`) and paste everything it prints: it names settings but never their values, and sends nothing. Include the tin version, the phone model and Android version (or the Mac and macOS version), the command or tool call, and the output with the `tin__doctor` report.

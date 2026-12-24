@@ -105,11 +105,12 @@ fn version_names_the_tool() {
 
 #[test]
 fn scrub_removes_every_class_the_brief_names() {
-    let text = "read /home/ann/.config/tin/policy.toml, Bearer abc123def456, https://u:pw@box.lab:8443/x, 10.1.2.3, 172.20.0.1, 100.100.1.1, http://nickel:80, a.ts.net, http://example.com/x, 8.8.8.8";
+    let text = "read /home/ann/.config/tin/policy.toml, Bearer abc123def456, https://u:pw@box.lab:8443/x, 10.1.2.3, 172.20.0.1, 100.100.1.1, http://nickel:80, a.ts.net, http://example.com/x, 8.8.8.8, fd7a:115c:a1e0::1234, http://[fd00::5]:8787/x, head:fe80::1c2b:3aff:fe4d:5e6f., 2606:4700::1111";
     let s = scrub(text, Some("/home/ann"));
-    for gone in ["/home/ann", "abc123def456", "u:pw", "box.lab", "10.1.2.3", "172.20.0.1", "100.100.1.1", "nickel", "a.ts.net"] {
+    for gone in ["/home/ann", "abc123def456", "u:pw", "box.lab", "10.1.2.3", "172.20.0.1", "100.100.1.1", "nickel", "a.ts.net", "fd7a:115c", "fd00::5", "fe80::1c2b"] {
         assert!(!s.contains(gone), "{gone} survived: {s}");
     }
     assert!(s.contains("~/.config/tin/policy.toml"), "{s}");
     assert!(s.contains("example.com") && s.contains("8.8.8.8"), "public names stay: {s}");
+    assert!(s.contains("2606:4700::1111"), "public addresses stay: {s}");
 }

@@ -141,7 +141,7 @@ pub fn scrub(text: &str, home: Option<&str>) -> String {
     if let Some(h) = home.map(|h| h.trim_end_matches('/')).filter(|h| !h.is_empty()) {
         s = s.replace(h, "~");
     }
-    s = crate::redact::redact(&strip_url_credentials(&s));
+    s = crate::redact::redact(&mask_private_ipv6(&strip_url_credentials(&s)));
     mask_hosts(&s)
 }
 
@@ -190,6 +190,54 @@ fn mask_hosts(text: &str) -> String {
         rest = &tail[end..];
     }
     out
+}
+
+/// Masks IPv6 addresses that are not public. Runs before `redact`, which would split an address at its colons.
+fn mask_private_ipv6(text: &str) -> String {
+    let is_address_char = |c: char| c.is_ascii_hexdigit() || matches!(c, ':' | '.');
+    let mut out = String::new();
+    let mut rest = text;
+    while !rest.is_empty() {
+        let start = rest.find(is_address_char).unwrap_or(rest.len());
+        let (gap, tail) = rest.split_at(start);
+        out.push_str(gap);
+        let end = tail.find(|c: char| !is_address_char(c)).unwrap_or(tail.len());
+        let (mut run, after) = tail.split_at(end);
+        // The end of a word such as `head:` is hex too; it is not part of the address.
+        if out.ends_with(|c: char| c.is_ascii_alphanumeric())
+            && let Some(colon) = run.find(':')
+        {
+            out.push_str(&run[..colon]);
+            run = &run[colon..];
+        }
+        // A single colon or a full stop around the address is punctuation.
+        let lead = usize::from(run.starts_with(':') && !run.starts_with("::"));
+        let mut address = run[lead..].trim_end_matches('.');
+        if address.ends_with(':') && !address.ends_with("::") {
+            address = &address[..address.len() - 1];
+        }
+        if is_private_ipv6(address) {
+            out.push_str(&run[..lead]);
+            out.push_str("[private-address]");
+            out.push_str(&run[lead + address.len()..]);
+        } else {
+            out.push_str(run);
+        }
+        rest = after;
+    }
+    out
+}
+
+/// Unique-local (which holds the tailnet range), link-local, or a mapped private IPv4 address.
+fn is_private_ipv6(token: &str) -> bool {
+    let Ok(ip) = token.parse::<std::net::Ipv6Addr>() else {
+        return false;
+    };
+    if let Some(v4) = ip.to_ipv4_mapped() {
+        return is_private_ipv4(&v4.to_string());
+    }
+    let head = ip.segments()[0];
+    head & 0xfe00 == 0xfc00 || head & 0xffc0 == 0xfe80
 }
 
 fn is_private_name(token: &str) -> bool {
