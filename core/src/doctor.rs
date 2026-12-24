@@ -200,9 +200,9 @@ fn is_bare_host(name: &str, before: &str, after: &str) -> bool {
     if name.is_empty() || name.contains('.') || name == "localhost" {
         return false;
     }
-    // After a lone colon the "name" may be a group of an IPv6 address (`2001:db8::a:1`), not a host.
-    before.ends_with("://")
-        || (!before.ends_with(':') && name.contains(|c: char| c.is_ascii_alphabetic()) && starts_with_port(after))
+    // A short hex word after a colon is a group of an IPv6 address (`2001:db8::a:1`), not a host.
+    let group = before.ends_with(':') && name.len() <= 4 && name.chars().all(|c| c.is_ascii_hexdigit());
+    before.ends_with("://") || (!group && name.contains(|c: char| c.is_ascii_alphabetic()) && starts_with_port(after))
 }
 
 /// `:<port>` and nothing that would make it a group of an IPv6 address.
