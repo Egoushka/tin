@@ -120,7 +120,7 @@ dependencies {
     testImplementation("androidx.compose.ui:ui-test-junit4")
     // Page 0 screenshots against goldens in src/test/screenshots (HomeShotsTest); `:home:verifyRoborazziDebug` compares them.
     testImplementation("io.github.takahirom.roborazzi:roborazzi:1.81.0")
-    testImplementation("io.github.takahirom.roborazzi:roborazzi-compose:1.79.0")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi-compose:1.81.0")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 
     // On an emulator or the phone: `:home:connectedCheck` (docs/specs/2026-11-04-home-on-kvaesitso.md, the EMU checks).
