@@ -201,18 +201,12 @@ mod tests {
 
     #[test]
     fn cmd_backend_kills_a_hung_cmd_at_its_limit() {
-        use std::os::unix::fs::PermissionsExt;
-        let dir = std::env::temp_dir().join(format!("tin-fake-cmd-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let fake = dir.join("cmd");
-        std::fs::write(&fake, "#!/bin/sh\nexec sleep 10\n").unwrap();
-        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
-        test_seam::CMD_PROGRAM.with(|c| *c.borrow_mut() = Some(fake.display().to_string()));
+        let fake = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/hung-cmd.sh");
+        test_seam::CMD_PROGRAM.with(|c| *c.borrow_mut() = Some(fake.into()));
         test_seam::CMD_MARGIN.with(|c| c.set(Some(Duration::from_millis(300))));
         let started = std::time::Instant::now();
         let err = CmdBackend { timeout_secs: 0 }.list().unwrap_err();
         assert!(err.ends_with("timed out after 0 s"), "{err}");
         assert!(started.elapsed() < Duration::from_secs(5));
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 }
