@@ -31,8 +31,8 @@ Then re-run CI on `main` (push any commit, or "Re-run all jobs" on the last `ci`
 `v0.1.N`. Until the secrets exist, CI stays green, builds a debug-signed APK and publishes nothing.
 
 Home's release build reads Gatus at the address in the Gradle property `tin.gatus.url` (`http://<your-host>:8095`), and
-at localhost without it. CI takes it from the repo secret `TIN_GATUS_URL` (`gh secret set TIN_GATUS_URL`); a Mac build
-takes `tin.gatus.url=...` from `~/.gradle/gradle.properties`.
+at localhost without it. A local build takes `tin.gatus.url=...` from `~/.gradle/gradle.properties`. CI sets none, so the
+published APK holds no private address.
 
 ### 2. Install Obtainium on the Pixel
 
