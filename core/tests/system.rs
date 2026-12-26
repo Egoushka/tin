@@ -301,13 +301,13 @@ fn policy_rejects_read_only_on_system_verbs() {
 #[test]
 fn policy_approvals_table_defaults() {
     let p = Policy::from_toml(
-        "[approvals]\nurl = \"http://100.64.0.2:8080\"\ntoken_file = \"/t\"\nkey_file = \"/k\"\ncallback = \"https://a.example/cb/tin/\"\n",
+        "[approvals]\nurl = \"http://100.101.102.103:8080\"\ntoken_file = \"/t\"\nkey_file = \"/k\"\ncallback = \"https://a.example/cb/tin/\"\n",
     )
     .unwrap();
     let a = p.approvals.unwrap();
     assert_eq!((a.source.as_str(), a.wait_secs, a.ttl_secs, a.callback_listen, a.key_hex), ("tin", 50, 900, None, false));
     let p = Policy::from_toml(
-        "[approvals]\nurl = \"http://100.64.0.2:8080\"\ntoken_file = \"/t\"\nkey_file = \"/k\"\nkey_hex = true\ncallback = \"https://a.example/cb/tin/\"\n",
+        "[approvals]\nurl = \"http://100.101.102.103:8080\"\ntoken_file = \"/t\"\nkey_file = \"/k\"\nkey_hex = true\ncallback = \"https://a.example/cb/tin/\"\n",
     )
     .unwrap();
     assert!(p.approvals.unwrap().key_hex);
@@ -768,7 +768,7 @@ fn http_decision_without_gate_is_404() {
 #[test]
 fn http_approver_parses_url() {
     assert!(gate::HttpApprover::new("https://approvals.example", "t").is_err(), "no TLS in tin");
-    assert!(gate::HttpApprover::new("http://100.64.0.2:8080/api/", "t").is_ok());
+    assert!(gate::HttpApprover::new("http://100.101.102.103:8080/api/", "t").is_ok());
 }
 
 #[test]

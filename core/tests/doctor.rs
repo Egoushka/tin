@@ -105,9 +105,9 @@ fn version_names_the_tool() {
 
 #[test]
 fn scrub_removes_every_class_the_brief_names() {
-    let text = "read /home/ann/.config/tin/policy.toml, Bearer abc123def456, https://u:pw@box.lab:8443/x, 10.1.2.3, 172.20.0.1, 100.100.1.1, http://nickel:80, a.ts.net, http://example.com/x, 8.8.8.8";
+    let text = "read /home/ann/.config/tin/policy.toml, Bearer abc123def456, https://u:pw@box.lab:8443/x, 10.1.2.3, 172.20.0.1, 100.100.1.1, http://shelfbox:80, a.ts.net, http://example.com/x, 8.8.8.8";
     let s = scrub(text, Some("/home/ann"));
-    for gone in ["/home/ann", "abc123def456", "u:pw", "box.lab", "10.1.2.3", "172.20.0.1", "100.100.1.1", "nickel", "a.ts.net"] {
+    for gone in ["/home/ann", "abc123def456", "u:pw", "box.lab", "10.1.2.3", "172.20.0.1", "100.100.1.1", "shelfbox", "a.ts.net"] {
         assert!(!s.contains(gone), "{gone} survived: {s}");
     }
     assert!(s.contains("~/.config/tin/policy.toml"), "{s}");

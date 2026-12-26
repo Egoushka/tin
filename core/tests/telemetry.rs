@@ -170,9 +170,9 @@ fn t7_otlp_body_shape() {
 
 #[test]
 fn t8_policy_and_sink_url() {
-    let p = Policy::from_toml("[telemetry]\notlp_url = \"http://100.64.0.4:4318/v1/traces\"\nservice_name = \"tin-phone\"\n").unwrap();
+    let p = Policy::from_toml("[telemetry]\notlp_url = \"http://100.101.102.103:4318/v1/traces\"\nservice_name = \"tin-phone\"\n").unwrap();
     let t = p.telemetry.unwrap();
-    assert_eq!(t.otlp_url, "http://100.64.0.4:4318/v1/traces");
+    assert_eq!(t.otlp_url, "http://100.101.102.103:4318/v1/traces");
     assert_eq!(t.service_name, "tin-phone");
     assert!(OtlpSink::new("https://x.example/v1/traces", "tin").is_err());
     assert!(OtlpSink::new("nonsense", "tin").is_err());

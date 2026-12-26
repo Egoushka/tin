@@ -52,7 +52,7 @@ pub struct HubPolicy {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TelemetryPolicy {
-    /// Traces endpoint, `http://` over the tailnet, e.g. `http://100.64.0.4:4318/v1/traces`.
+    /// Traces endpoint, `http://` over the tailnet, e.g. `http://<your-host>:4318/v1/traces`.
     pub otlp_url: String,
     #[serde(default = "default_service")]
     pub service_name: String,

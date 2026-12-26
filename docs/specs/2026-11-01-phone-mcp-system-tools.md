@@ -83,7 +83,7 @@ package = "system"
 function = "battery"
 
 [approvals]                   # absent: every held call is refused, as before
-url = "http://100.64.0.4:8110"                       # approvals server, reached over the tailnet
+url = "http://<your-host>:8110"                       # approvals server, reached over the tailnet
 source = "tin"
 token_file = "/data/local/tmp/tin/approvals.token"   # source token, mode 600
 key_file = "/data/local/tmp/tin/approvals.key"       # APPROVAL_HMAC_KEY, mode 600

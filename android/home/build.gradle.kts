@@ -1,3 +1,5 @@
+import java.net.URI
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
@@ -13,6 +15,47 @@ fun git(vararg args: String): String? = runCatching {
 val commitCount = git("rev-list", "--count", "HEAD")?.toInt() ?: 1
 val gitSha = (git("rev-parse", "--short=7", "HEAD") ?: "dev") +
     if (System.getenv("CI") == null && git("status", "--porcelain", "--untracked-files=no") != null) "-dirty" else ""
+
+// Where the release build reads Gatus (the homelab page). It is the builder's own address, so it is a property:
+// -Ptin.gatus.url=http://<host>:8095, or tin.gatus.url in ~/.gradle/gradle.properties. Unset, it is localhost.
+val localGatusUrl = "http://127.0.0.1:8095"
+val releaseGatusUrl = providers.gradleProperty("tin.gatus.url").orNull?.takeIf { it.isNotBlank() } ?: localGatusUrl
+
+// Cleartext is allowed to the Gatus host of the variant (the builder's VPN carries it) and to localhost, nowhere else.
+abstract class NetworkConfigTask : DefaultTask() {
+    @get:Input
+    abstract val gatusUrl: Property<String>
+
+    @get:OutputDirectory
+    abstract val out: DirectoryProperty
+
+    @TaskAction
+    fun write() {
+        val host = requireNotNull(URI(gatusUrl.get()).host) { "tin.gatus.url needs a scheme and a host" }
+        val domains = listOf(host, "127.0.0.1").distinct().joinToString("\n") {
+            "        <domain includeSubdomains=\"false\">$it</domain>"
+        }
+        out.get().dir("xml").asFile.apply { mkdirs() }.resolve("network_security_config.xml").writeText(
+            """<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+    <domain-config cleartextTrafficPermitted="true">
+$domains
+    </domain-config>
+</network-security-config>
+""",
+        )
+    }
+}
+
+androidComponents {
+    onVariants { variant ->
+        val config = tasks.register<NetworkConfigTask>("${variant.name}NetworkSecurityConfig") {
+            gatusUrl.set(if (variant.buildType == "release") releaseGatusUrl else localGatusUrl)
+        }
+        variant.sources.res?.addGeneratedSourceDirectory(config, NetworkConfigTask::out)
+    }
+}
 
 android {
     namespace = "io.github.egoushka.tin.home"
@@ -45,14 +88,14 @@ android {
         debug {
             buildConfigField("boolean", "REAL_VOICE", (providers.gradleProperty("tin.voice").orNull == "real").toString())
             buildConfigField("String", "NEEDS_YOU_AUTHORITY", "\"io.github.egoushka.tin.home.needsyou.fake\"")
-            buildConfigField("String", "GATUS_URL", "\"http://127.0.0.1:8095\"")
+            buildConfigField("String", "GATUS_URL", "\"$localGatusUrl\"")
         }
         // The root build creates "release" from tin.signing.* (CI main builds, the Mac's ~/.gradle); without them this is
         // debug-signed so a PR's release APK still installs. No key material lives in the repo.
         release {
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
             buildConfigField("String", "NEEDS_YOU_AUTHORITY", "\"com.yehor.approvals.needsyou\"")
-            buildConfigField("String", "GATUS_URL", "\"http://100.64.0.2:8095\"")
+            buildConfigField("String", "GATUS_URL", "\"$releaseGatusUrl\"")
         }
     }
 

@@ -21,7 +21,7 @@ You run an MCP client (a coding agent, a chat client) on a computer. You want it
 
 ## How it works
 
-`tin` is one binary. On Android it runs as the shell user (the user `adb shell` runs as), started by the tin app through [Shizuku](https://github.com/RikkaApps/Shizuku). It serves MCP over HTTP on an abstract Unix socket named `@tin`, and your computer reaches it with `adb forward`. Each tool call is checked against the policy first. A call that changes state is held until you tap Run in the [approvals](https://github.com/Egoushka/approvals) app. The call arguments never pass through a shell. The code is in [core/src](../../core/src).
+`tin` is one binary. On Android it runs as the shell user (the user `adb shell` runs as), started by the tin app through [Shizuku](https://github.com/RikkaApps/Shizuku). It serves MCP over HTTP on an abstract Unix socket named `@tin`, and your computer reaches it with `adb forward`. Each tool call is checked against the policy first. A call that changes state is held until you tap Run on an approvals server that you run ([settings](configuration.md#approvals)). The call arguments never pass through a shell. The code is in [core/src](../../core/src).
 
 ## What it does not do
 

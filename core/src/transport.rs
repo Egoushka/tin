@@ -226,7 +226,7 @@ fn host_allowed(host: &str) -> bool {
 }
 
 /// Hub HTTP sits behind agentgateway, which on a shared Docker network (`apps`) targets `http://tin:PORT` and on the
-/// tailnet used an IP literal (`100.64.0.4:PORT`). Both are accepted; browsers sending a dotted DNS name are refused.
+/// tailnet used an IP literal (`100.101.102.103:PORT`). Both are accepted; browsers sending a dotted DNS name are refused.
 /// An absent Host stays allowed for the built-in health probe shape.
 fn host_allowed_for(routes: Routes, host: &str) -> bool {
     if host_allowed(host) {

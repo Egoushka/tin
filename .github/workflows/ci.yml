@@ -85,6 +85,18 @@ jobs:
       # Home's unit tests include the page 0 screenshots (HomeShotsTest): verifyRoborazziDebug runs them all and compares
       # the shots with the goldens in android/home/src/test/screenshots. A change that is meant to move pixels re-records
       # them (`:home:recordRoborazziDebug`) in the same PR.
+      # Home's Gatus address is the owner's, so a secret holds it; only main pushes need it (see the key step above).
+      - name: Home's Gatus address
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GATUS_URL: ${{ secrets.TIN_GATUS_URL }}
+        run: |
+          if [ -z "$GATUS_URL" ]; then
+            echo "::warning::TIN_GATUS_URL is not set; Home's release build reads Gatus on localhost"
+            exit 0
+          fi
+          mkdir -p ~/.gradle
+          echo "tin.gatus.url=$GATUS_URL" >> ~/.gradle/gradle.properties
       - name: Module tests and Home release build
         working-directory: android
         run: ./gradlew --no-daemon :speech:testDebugUnitTest :kvaesitso:core:base:testDebugUnitTest :home:verifyRoborazziDebug :home:assembleRelease

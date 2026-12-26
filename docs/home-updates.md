@@ -30,6 +30,10 @@ your password manager. GitHub never shows a secret again; if the key is lost, th
 Then re-run CI on `main` (push any commit, or "Re-run all jobs" on the last `ci` run): the `release` job publishes
 `v0.1.N`. Until the secrets exist, CI stays green, builds a debug-signed APK and publishes nothing.
 
+Home's release build reads Gatus at the address in the Gradle property `tin.gatus.url` (`http://<your-host>:8095`), and
+at localhost without it. CI takes it from the repo secret `TIN_GATUS_URL` (`gh secret set TIN_GATUS_URL`); a Mac build
+takes `tin.gatus.url=...` from `~/.gradle/gradle.properties`.
+
 ### 2. Install Obtainium on the Pixel
 
 1. Get the APK from `https://github.com/ImranR98/Obtainium/releases` (or F-Droid / IzzyOnDroid) and install it.
