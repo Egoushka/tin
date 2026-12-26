@@ -1,0 +1,4 @@
+# Test files no runner should run (workspace bin/orphans.py; `ws tests orphans`).
+[[except]]
+path = "android/kvaesitso/data/locations/**"
+reason = "vendored Kvaesitso module Home does not build (android/settings.gradle.kts substitutes only the modules it uses)"
