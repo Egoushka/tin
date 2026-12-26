@@ -59,7 +59,7 @@ Fix: tap Run in the approvals app, and have the agent call `approval__wait` with
 
 Symptom: `refused: <function> moves money, and tin never runs such functions, approval or not. Open the app yourself instead.`
 
-Cause: the package is a banking package, or the function id contains a money word. No policy entry lifts this.
+Cause: the package is one of `com.ftband.mono` (monobank), `ua.privatbank.ap24` (PrivatBank) and `com.google.android.apps.walletnfcrel` (Google Wallet), or the function id contains a money word. No policy entry lifts this.
 
 Fix: none by design. A harmless function with a matching name is also refused. That is the safe direction.
 

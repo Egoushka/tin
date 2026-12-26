@@ -21,7 +21,7 @@ Lets AI agents use an Android phone or a Mac through MCP: apps' AppFunctions and
 Android 16 added AppFunctions: apps publish typed functions ("create an alarm at 13:37", "read battery state") that
 the system can call without touching the screen. Only the system's own assistant gets to call them. Agents that drive
 a phone today tap pixels from screenshots, which is slow and breaks on every redesign. I wanted an agent on my
-computer to call those same typed functions on my own phone, with a hard rule that nothing touching money ever runs.
+computer to call those same typed functions on my own phone, with a hard rule, checked before any policy, against the functions that move money.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/readme/demo-dark.svg">
@@ -110,7 +110,9 @@ open "tin com.sindresorhus.Week-Number.GetWeekNumberIntent.shortcut"   # tap Add
 - Turns every AppFunction on the phone into an MCP (Model Context Protocol, how AI clients call tools) tool with a
   JSON Schema, with no code per app. On one Android 17 phone that is 61 functions in 11 apps.
 - Denies everything by default. A policy file on the phone names what is allowed.
-- Refuses any function that can move money, whatever the policy says: banking and wallet apps and any function id containing `pay`, `transfer`, `topUp`, `purchase` or `buy`.
+- Refuses, whatever the policy says, every function of three packages, `com.ftband.mono` (monobank), `ua.privatbank.ap24` (PrivatBank) and `com.google.android.apps.walletnfcrel` (Google Wallet), and any function id containing
+  `pay`, `transfer`, `topup`, `purchase`, `buy`, `send_money` or `sendmoney`. No other banking or wallet app is on the package
+  list ([core/src/policy.rs](core/src/policy.rs)). "Banking app" below means these three.
 - Runs as the shell user (uid 2000, the user `adb shell` runs as) under [Shizuku](https://github.com/RikkaApps/Shizuku),
   so it keeps serving after the cable is pulled, and restarts itself if it dies.
 - Answers only the shell user and root. Apps on the phone cannot connect, so no app can borrow its access.
@@ -145,7 +147,7 @@ On a Mac the same core serves a second backend:
 
 ## What it does not do
 
-- It does not run a function that can move money: the rule is checked before the allowlist and no policy entry lifts it.
+- It does not run a money function (the three packages and id words above): the rule is checked before the allowlist and no policy entry lifts it.
 - It does not let the phone listen for inbound connections; it only dials out to a configured tin hub. It does not serve other users or work profiles.
 - It does not support iOS.
 - On a Mac it does not pass App Intent parameters yet.

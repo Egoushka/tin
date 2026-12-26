@@ -25,7 +25,7 @@ You run an MCP client (a coding agent, a chat client) on a computer. You want it
 
 ## What it does not do
 
-- It never runs a function that can move money, whatever the policy says. Banking packages and any function id containing `topup`, `pay`, `transfer`, `purchase`, `buy`, `send_money` or `sendmoney` are refused ([core/src/policy.rs](../../core/src/policy.rs)). A false positive is the safe direction.
+- Whatever the policy says, it refuses every function of three packages, `com.ftband.mono` (monobank), `ua.privatbank.ap24` (PrivatBank) and `com.google.android.apps.walletnfcrel` (Google Wallet), and any function id containing `topup`, `pay`, `transfer`, `purchase`, `buy`, `send_money` or `sendmoney`. No other banking or wallet app is on the package list ([core/src/policy.rs](../../core/src/policy.rs)). A false positive is the safe direction.
 - It does not call out to a server from the phone, serve other users or work profiles, or run on iOS.
 - It does not pass App Intent parameters on the Mac yet.
 - It has no TLS: the approvals server URL is `http://`, meant for a private network.
