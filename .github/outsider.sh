@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Clean-install check: acts as a stranger on a bare machine. Fresh HOME, an empty working directory, a bare PATH, nothing
-# from this checkout. Takes the latest published release, checks that it carries the phone app (the APK), builds the
-# `tin` command line from that release's tag the way the README says (releases publish no desktop binary, so Rust is
-# the one install path; it is installed with rustup into the fresh HOME), runs it once and runs
-# `tin doctor`. Exit 0 only when every step worked.
+# from this checkout. Takes the latest published release, downloads its phone app (the APK) and verifies it against the
+# sha256 digest the release publishes, builds the `tin` command line from that release's tag (releases publish no
+# desktop binary, so Rust is the one install path; it is installed with rustup into the fresh HOME), runs it once and
+# runs `tin doctor`. Exit 0 only when every step worked.
 # No published release is a failure, not a skip. Optional: GH_TOKEN raises the GitHub API rate limit.
 set -euo pipefail
 
@@ -40,7 +40,23 @@ esac
 tag=$(sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' "$work/latest.json" | head -n 1)
 [ -n "$tag" ] || fail "the latest release has no tag_name"
 echo "latest: $tag"
-grep -q '"name": *"[^"]*\.apk"' "$work/latest.json" || fail "release $tag carries no .apk asset: the phone app is not published"
+
+echo "== download the phone app of $tag and verify its sha256"
+# One field per line, so the parsing does not depend on how the API lays out its JSON.
+read -r apk digest url < <(tr ',{}' '\n\n\n' < "$work/latest.json" | awk -F'"' '
+  $2 == "name" && $4 ~ /^tin-[^\/]*\.apk$/ { name = $4; digest = "-"; next }
+  name != "" && $2 == "digest" && $4 != "" { digest = $4 }
+  name != "" && $2 == "browser_download_url" { print name, digest, $4; exit }
+') || fail "release $tag carries no tin-*.apk asset: the phone app is not published"
+case "$digest" in
+  sha256:*) ;;
+  *) fail "release $tag publishes no sha256 digest for $apk, so it cannot be verified" ;;
+esac
+curl -fsSL -o "$work/$apk" "$url" || fail "could not download $apk from $tag"
+if command -v sha256sum >/dev/null; then sha=(sha256sum); else sha=(shasum -a 256); fi
+actual=$("${sha[@]}" "$work/$apk" | cut -d ' ' -f 1)
+[ "$actual" = "${digest#sha256:}" ] || fail "$apk does not match the sha256 that release $tag publishes"
+echo "verified: $apk $digest"
 
 echo "== Rust toolchain (the one prerequisite the README names), installed the way rustup.rs says"
 curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --no-modify-path >/dev/null \

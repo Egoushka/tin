@@ -20,7 +20,7 @@ There are two routes. Use the release if you do not want to build.
 
 ### Install a release
 
-Install `tin-<version>.apk` from the [latest release](https://github.com/Egoushka/tin/releases/latest) with `adb install`. The release is signed with the same key as the Tin Home launcher app. A debug build has another signer, so uninstall one before you install the other.
+Install `tin-release.apk` (labelled `tin-<version>.apk`) from the [latest release](https://github.com/Egoushka/tin/releases/latest) with `adb install`. The release is signed with the same key as the Tin Home launcher app. A debug build has another signer, so uninstall one before you install the other.
 
 ### Build from source
 

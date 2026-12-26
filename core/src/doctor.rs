@@ -141,7 +141,7 @@ pub fn scrub(text: &str, home: Option<&str>) -> String {
     if let Some(h) = home.map(|h| h.trim_end_matches('/')).filter(|h| !h.is_empty()) {
         s = s.replace(h, "~");
     }
-    s = crate::redact::redact(&strip_url_credentials(&s));
+    s = crate::redact::redact(&mask_private_ipv6(&strip_url_credentials(&s)));
     mask_hosts(&s)
 }
 
@@ -167,7 +167,7 @@ fn is_host_char(c: char) -> bool {
     c.is_ascii_alphanumeric() || matches!(c, '.' | '-')
 }
 
-/// Masks private IPv4 addresses, `.lab` / `.ts.net` style names and the host of a URL that has no public name.
+/// Masks private IPv4 addresses, `.lab` / `.ts.net` style names and names with no dot used as a URL host or before a port.
 fn mask_hosts(text: &str) -> String {
     let mut out = String::new();
     let mut rest = text;
@@ -180,16 +180,99 @@ fn mask_hosts(text: &str) -> String {
         }
         let end = tail.find(|c: char| !is_host_char(c)).unwrap_or(tail.len());
         let token = &tail[..end];
-        if is_private_ipv4(token) {
+        // A full stop that ends a sentence is not part of the name or address.
+        let name = token.trim_end_matches('.');
+        if is_private_ipv4(name) {
             out.push_str("[private-address]");
-        } else if is_private_name(token) || (gap.ends_with("://") && !token.contains('.') && token != "localhost") {
+        } else if is_private_name(name) || is_bare_host(name, gap, &tail[end..]) {
             out.push_str("[private-host]");
         } else {
-            out.push_str(token);
+            out.push_str(name);
         }
+        out.push_str(&token[name.len()..]);
         rest = &tail[end..];
     }
     out
+}
+
+/// A name with no dot that is used as a host: after `://`, or before a port (`myhost:8787`).
+fn is_bare_host(name: &str, before: &str, after: &str) -> bool {
+    if name.is_empty() || name.contains('.') || name == "localhost" {
+        return false;
+    }
+    // A short hex word after a colon is a group of an IPv6 address (`2001:db8::a:1`), not a host.
+    let group = before.ends_with(':') && name.len() <= 4 && name.chars().all(|c| c.is_ascii_hexdigit());
+    before.ends_with("://") || (!group && name.contains(|c: char| c.is_ascii_alphabetic()) && starts_with_port(after))
+}
+
+/// `:<port>` and nothing that would make it a group of an IPv6 address.
+fn starts_with_port(text: &str) -> bool {
+    let Some(rest) = text.strip_prefix(':') else {
+        return false;
+    };
+    let after = rest.trim_start_matches(|c: char| c.is_ascii_digit());
+    let mut next = after.chars();
+    let ends_there = match next.next() {
+        Some(':') => !next.next().is_some_and(|c| c == ':' || c.is_ascii_hexdigit()),
+        Some(c) => !c.is_ascii_alphanumeric(),
+        None => true,
+    };
+    ends_there && rest[..rest.len() - after.len()].parse::<u16>().is_ok()
+}
+
+/// Masks IPv6 addresses that are not public. Runs before `redact`, which would split an address at its colons.
+fn mask_private_ipv6(text: &str) -> String {
+    let is_address_char = |c: char| c.is_ascii_hexdigit() || matches!(c, ':' | '.');
+    let mut out = String::new();
+    let mut rest = text;
+    while !rest.is_empty() {
+        let start = rest.find(is_address_char).unwrap_or(rest.len());
+        let (gap, tail) = rest.split_at(start);
+        out.push_str(gap);
+        let end = tail.find(|c: char| !is_address_char(c)).unwrap_or(tail.len());
+        let (mut run, after) = tail.split_at(end);
+        // The end of a word such as `head:` is hex too; it is not part of the address.
+        if out.ends_with(|c: char| c.is_ascii_alphanumeric())
+            && let Some(colon) = run.find(':')
+        {
+            out.push_str(&run[..colon]);
+            run = &run[colon..];
+        }
+        // A single colon or a full stop around the address is punctuation.
+        let lead = usize::from(run.starts_with(':') && !run.starts_with("::"));
+        let mut address = run[lead..].trim_end_matches('.');
+        if address.ends_with(":::") || (address.ends_with(':') && !address.ends_with("::")) {
+            address = &address[..address.len() - 1];
+        }
+        // A label that is itself hex (`db:fd00::5`) reads as the address's first group, so try without it too.
+        let from = if is_private_ipv6(address) {
+            Some(0)
+        } else {
+            address.find(':').map(|colon| colon + 1).filter(|&from| is_private_ipv6(&address[from..]))
+        };
+        match from {
+            Some(from) => {
+                out.push_str(&run[..lead + from]);
+                out.push_str("[private-address]");
+                out.push_str(&run[lead + address.len()..]);
+            }
+            None => out.push_str(run),
+        }
+        rest = after;
+    }
+    out
+}
+
+/// Unique-local (which holds the tailnet range), link-local, or a mapped private IPv4 address.
+fn is_private_ipv6(token: &str) -> bool {
+    let Ok(ip) = token.parse::<std::net::Ipv6Addr>() else {
+        return false;
+    };
+    if let Some(v4) = ip.to_ipv4_mapped() {
+        return is_private_ipv4(&v4.to_string());
+    }
+    let head = ip.segments()[0];
+    head & 0xfe00 == 0xfc00 || head & 0xffc0 == 0xfe80
 }
 
 fn is_private_name(token: &str) -> bool {

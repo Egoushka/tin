@@ -42,17 +42,6 @@ cargo build
 cargo test --test bridge policy_
 ```
 
-### Install and check
-
-The phone app is the `tin-*.apk` of the [latest release](https://github.com/Egoushka/tin/releases/latest). The
-command line builds from source with Rust, and `tin doctor` prints a report you can paste into an issue (setting
-names only, never values; it sends nothing):
-
-```sh
-cargo install --locked --git https://github.com/Egoushka/tin tin-core
-tin doctor --platform macos
-```
-
 ### On an Android phone
 
 These steps need a phone, so CI does not run them.
@@ -71,7 +60,7 @@ adb shell am start -n io.github.egoushka.tin/.MainActivity   # tap "Allow" in Sh
 adb forward tcp:7381 localabstract:tin
 ```
 
-To skip the build, install `tin-<version>.apk` from the [latest release](https://github.com/Egoushka/tin/releases/latest)
+To skip the build, install `tin-release.apk` (labelled `tin-<version>.apk`) from the [latest release](https://github.com/Egoushka/tin/releases/latest)
 (or follow it with Obtainium, APK filter `tin-.*\.apk`; see [docs/home-updates.md](docs/home-updates.md)). It is signed
 with the same key as Home, which Home's voice binding needs. A debug build from here has another signer: uninstall one before installing the other.
 
@@ -103,6 +92,48 @@ An MCP client runs `target/debug/tin serve --stdio`. To call an intent, write it
 ```text
 ./target/debug/tin shortcut com.sindresorhus.Week-Number GetWeekNumberIntent --out .
 open "tin com.sindresorhus.Week-Number.GetWeekNumberIntent.shortcut"   # tap Add Shortcut
+```
+
+## Install
+
+The command line builds from source with Rust and a C compiler (the releases carry no desktop binary):
+
+```sh
+cargo install --locked --git https://github.com/Egoushka/tin tin-core
+```
+
+This builds the `main` branch; add `--tag` with a release's tag to build that release.
+
+First run, in an empty directory: allow one read-only tool, list what an agent may use, then check the setup. On a
+computer that is not a phone, pass `--platform macos`, as here (Linux included).
+
+```sh
+printf '[[allow]]\npackage = "system"\nfunction = "memory"\n' > policy.toml
+tin list --platform macos --policy policy.toml      # allow     system__memory   ...
+tin doctor --platform macos --policy policy.toml
+```
+
+`tin doctor` prints a report you can paste into an issue (setting names only, never values; it sends nothing) and exits
+1 when a check fails. `tin --version` names the version and commit.
+
+The phone app is the APK of the [latest release](https://github.com/Egoushka/tin/releases/latest). The steps below need
+a phone, so CI does not run them.
+
+```text
+curl -fLO https://github.com/Egoushka/tin/releases/latest/download/tin-release.apk && adb install tin-release.apk
+```
+
+The app also needs [Shizuku](https://github.com/RikkaApps/Shizuku/releases) installed on the phone, and a policy. This
+pushes the demo policy, starts Shizuku and tin, and forwards the port for an MCP client (see
+[On an Android phone](#on-an-android-phone)):
+
+```text
+curl -fLO https://raw.githubusercontent.com/Egoushka/tin/main/examples/demo-policy.toml
+adb shell mkdir -p /data/local/tmp/tin
+adb push demo-policy.toml /data/local/tmp/tin/policy.toml
+adb shell "$(adb shell pm path moe.shizuku.privileged.api | sed 's/package://; s/base.apk//')lib/arm64/libshizuku.so"
+adb shell am start -n io.github.egoushka.tin/.MainActivity   # tap "Allow" in Shizuku's dialog
+adb forward tcp:7381 localabstract:tin
 ```
 
 ## What it does
