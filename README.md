@@ -108,10 +108,9 @@ open "tin com.sindresorhus.Week-Number.GetWeekNumberIntent.shortcut"   # tap Add
 ## What it does
 
 - Turns every AppFunction on the phone into an MCP (Model Context Protocol, how AI clients call tools) tool with a
-  JSON Schema, with no code per app. On my Pixel 8a that is 61 functions in 11 apps.
+  JSON Schema, with no code per app. On one Android 17 phone that is 61 functions in 11 apps.
 - Denies everything by default. A policy file on the phone names what is allowed.
-- Refuses any function that can move money, whatever the policy says: banking apps (monobank, PrivatBank, Google
-  Wallet) and any function id containing `pay`, `transfer`, `topUp`, `purchase` or `buy`.
+- Refuses any function that can move money, whatever the policy says: banking and wallet apps and any function id containing `pay`, `transfer`, `topUp`, `purchase` or `buy`.
 - Runs as the shell user (uid 2000, the user `adb shell` runs as) under [Shizuku](https://github.com/RikkaApps/Shizuku),
   so it keeps serving after the cable is pulled, and restarts itself if it dies.
 - Answers only the shell user and root. Apps on the phone cannot connect, so no app can borrow its access.
@@ -122,7 +121,7 @@ open "tin com.sindresorhus.Week-Number.GetWeekNumberIntent.shortcut"   # tap Add
   `system__battery`, `system__connectivity`, and the write verbs `system__tap`, `tap_mark` (tap a numbered box), `swipe`, `type_text`, `key`, `launch`
   (refused for banking apps) and `settings_put`. Arguments are checked before anything runs.
 - Holds every call that changes state (any write verb, any AppFunction the policy does not mark `read_only`) until
-  the phone's owner taps Run in the [approvals](https://github.com/Egoushka/approvals) app. The decision comes back
+  the phone's owner taps Run on an approvals server: a service you run that shows the call and returns the decision ([what tin needs from it](docs/guide/configuration.md#approvals); the one I use is not published). The decision comes back
   signed (HMAC-SHA256) to a listener that serves nothing else. Without an approvals server such calls are refused.
 
 On a Mac the same core serves a second backend:
@@ -150,7 +149,7 @@ On a Mac the same core serves a second backend:
 - It does not let the phone listen for inbound connections; it only dials out to a configured tin hub. It does not serve other users or work profiles.
 - It does not support iOS.
 - On a Mac it does not pass App Intent parameters yet.
-- It does not change anything without a tap in the approvals app; without an approvals server such calls are refused.
+- It does not change anything without a tap on an approvals server; without an approvals server such calls are refused.
 - Speech numbers on the phone are pending: only the Mac benchmark is measured.
 
 ## How it works
@@ -181,11 +180,11 @@ The Android app does one thing: it asks Shizuku to start a service as the shell 
 APK to `/data/local/tmp/tin/bin/tin` (mode 700) and keeps `tin serve` running.
 
 The invariant: a money function never reaches `cmd`. The money rule is checked before the allowlist, and a test with
-a recording fake backend proves an allow entry for monobank's `topUpPhone` produces zero backend calls.
+a recording fake backend proves an allow entry for a banking app's `topUpPhone` produces zero backend calls.
 
 ## Numbers
 
-Pixel 8a, stock Android 17, 2026-11-01, Settings `getBatteryDeviceState` (read-only), 20 calls per path after one
+An Android 17 phone, 2026-11-01, Settings `getBatteryDeviceState` (read-only), 20 calls per path after one
 warm-up, nearest-rank percentiles. Source: `scripts/accept.py --bench 20`, two runs; full output in
 [docs/results/2026-11-01-pixel-8a.md](docs/results/2026-11-01-pixel-8a.md).
 
@@ -210,7 +209,7 @@ each one is decoded whole. The Kotlin library in `android/speech` has no tin dep
 
 Mac benchmark on FLEURS (`bench/run-all.sh` fetches the data and models and writes the table and method to `bench/results.md`, which is not kept in the repo): Parakeet int8
 reaches 9.6% WER on all 750 Ukrainian test clips at 0.11× real time on 4 CPU threads. Phone numbers are pending:
-`uv run scripts/speech-check.py` measures them once the Pixel is set up.
+`uv run scripts/speech-check.py` measures them once the phone is set up.
 
 ## Presence
 

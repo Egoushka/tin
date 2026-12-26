@@ -69,7 +69,7 @@ impl Backend for Mac {
             ("sysctl", _) => synthetic("sysctl.txt"),
             ("vm_stat", _) => synthetic("vm_stat.txt"),
             ("launchctl", ["list"]) => synthetic("launchctl.txt"),
-            ("pbpaste", _) => "https://waymark.lab.hrabovskyi.online\n".into(),
+            ("pbpaste", _) => "https://app.example.com\n".into(),
             ("screencapture", args) => {
                 let png = tin_core::marks::base64_decode("iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAEElEQVR4nGP4z8AARwzEcQCukw/x0F8jngAAAABJRU5ErkJggg==").unwrap();
                 std::fs::write(args.last().expect("screenshot path"), png).unwrap();
@@ -417,10 +417,10 @@ fn macos_quit_app_and_unload_agent_run_after_a_tap() {
 fn macos_clipboard_reads_and_sets_after_a_tap() {
     let (s, mac, inbox) = gated(Mac::default());
     let got = data(&call(&s, "system__clipboard_get", json!({})));
-    assert_eq!(got["text"], "https://waymark.lab.hrabovskyi.online\n");
+    assert_eq!(got["text"], "https://app.example.com\n");
     assert!(inbox.items.lock().unwrap().is_empty(), "reads never ask");
 
-    let url = "https://waymark.lab.hrabovskyi.online";
+    let url = "https://app.example.com";
     let (id, caller) = held(&s, &inbox, "system__clipboard_set", json!({ "text": url }));
     let item = inbox.nth(0);
     assert_eq!(item["title"], format!("tin: set the clipboard to {} characters", url.chars().count()));

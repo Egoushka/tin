@@ -56,7 +56,7 @@ callback_listen = "<phone tailnet ip>:7382"
 # OTLP/HTTP collector over the tailnet. Off without this table. A caller joins a trace by sending `traceparent` and
 # `x-run-id` headers, or `_meta.traceparent` and `_meta.run_id` in the call.
 # [telemetry]
-# otlp_url = "http://100.64.0.4:4318/v1/traces"
+# otlp_url = "http://<your-host>:4318/v1/traces"
 # service_name = "tin"
 
 # Connect the phone outbound to a tin hub (no adb tunnel needed). The tin app starts `tin agent` when this table is

@@ -67,7 +67,7 @@ impl Backend for FakeDevice {
         call.extend(args.iter().cloned());
         self.calls.lock().unwrap().push(call);
         Ok(match program {
-            "pbpaste" => "https://waymark.lab.hrabovskyi.online\n".into(),
+            "pbpaste" => "https://app.example.com\n".into(),
             _ => String::new(),
         })
     }
@@ -234,7 +234,7 @@ fn fabric_two_devices_route_namespaced_tools() {
     let r = call(&hub, "mac__clipboard_get", json!({}));
     assert_eq!(r["isError"], false, "{r}");
     let got: Value = serde_json::from_str(text(&r)).unwrap();
-    assert_eq!(got["text"], "https://waymark.lab.hrabovskyi.online\n");
+    assert_eq!(got["text"], "https://app.example.com\n");
     assert_eq!(mac.ran("pbpaste").len(), 1);
     assert!(phone.ran("pbpaste").is_empty());
 
@@ -463,7 +463,7 @@ fn fabric_mcp_http_on_the_hub_port() {
     };
 
     // agentgateway reaches the hub by tailnet IP; an MCP client on the tailnet can call the same port.
-    let (code, body) = post("100.64.0.4:8787", None, &json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {} }));
+    let (code, body) = post("100.101.102.103:8787", None, &json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {} }));
     assert_eq!(code, 200, "{body}");
     let init: Value = serde_json::from_str(&body).unwrap();
     assert_eq!(init["result"]["serverInfo"]["name"], "tin-hub");
@@ -474,22 +474,22 @@ fn fabric_mcp_http_on_the_hub_port() {
     assert!(listed["result"]["tools"].as_array().unwrap().iter().any(|t| t["name"] == "mac__clipboard_get"), "{body}");
 
     let call = json!({ "jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": { "name": "mac__clipboard_get", "arguments": {} } });
-    let (code, body) = post("100.64.0.4:8787", None, &call);
+    let (code, body) = post("100.101.102.103:8787", None, &call);
     assert_eq!(code, 200, "{body}");
     let result: Value = serde_json::from_str(&body).unwrap();
     assert_eq!(result["result"]["isError"], false, "{body}");
-    assert!(result["result"]["content"][0]["text"].as_str().unwrap().contains("waymark.lab.hrabovskyi.online"));
+    assert!(result["result"]["content"][0]["text"].as_str().unwrap().contains("app.example.com"));
 
     // No browser rebinding or cross-site post on the shared port.
     let (code, _) = post("evil.example:8787", None, &call);
     assert_eq!(code, 403, "non-IP Host must be refused");
-    let (code, _) = post("100.64.0.4:8787", Some("https://evil.example"), &call);
+    let (code, _) = post("100.101.102.103:8787", Some("https://evil.example"), &call);
     assert_eq!(code, 403, "foreign Origin must be refused");
 
-    let (code, body) = http("GET /health HTTP/1.1\r\nHost: 100.64.0.4:8787\r\nConnection: close\r\n\r\n");
+    let (code, body) = http("GET /health HTTP/1.1\r\nHost: 100.101.102.103:8787\r\nConnection: close\r\n\r\n");
     assert_eq!(code, 200, "{body}");
     assert_eq!(body, "{\"ok\":true}");
-    let (code, _) = http("POST /approvals/decision HTTP/1.1\r\nHost: 100.64.0.4:8787\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}");
+    let (code, _) = http("POST /approvals/decision HTTP/1.1\r\nHost: 100.101.102.103:8787\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}");
     assert_eq!(code, 404, "the hub port exposes no decision callback");
 }
 
@@ -504,7 +504,7 @@ fn fabric_mcp_http_requires_configured_bearer() {
         let mut s = std::net::TcpStream::connect(addr).unwrap();
         write!(
             s,
-            "POST /mcp HTTP/1.1\r\nHost: 100.64.0.4:8787\r\n{auth}Content-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
+            "POST /mcp HTTP/1.1\r\nHost: 100.101.102.103:8787\r\n{auth}Content-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
             body.len()
         )
         .unwrap();
@@ -542,7 +542,7 @@ fn fabric_mcp_http_moves_to_its_own_listener() {
     };
 
     // The tailnet-facing agent listener never speaks HTTP, not even with the bearer.
-    let leaked = post(agents, "100.64.0.4:8787", Some("Bearer mcp-test-secret"));
+    let leaked = post(agents, "100.101.102.103:8787", Some("Bearer mcp-test-secret"));
     assert!(leaked.is_empty(), "agent port must not serve MCP HTTP: {leaked:?}");
     let leaked = http(agents, "GET /health HTTP/1.1\r\nHost: 127.0.0.1:8787\r\nConnection: close\r\n\r\n");
     assert!(leaked.is_empty(), "agent port must not serve /health: {leaked:?}");

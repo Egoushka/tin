@@ -93,7 +93,7 @@ callback_listen = "<phone-address>:7382"
 | `wait_secs` | `50` | How long a call waits for a decision before it returns a ticket. |
 | `ttl_secs` | `900` | How long a held call lives before it expires. |
 
-The secrets stay in their own files. The policy file holds only paths. The approvals server is the separate [approvals](https://github.com/Egoushka/approvals) project.
+The secrets stay in their own files. The policy file holds only paths. The approvals server is a separate service that you run; the author's own is not published.
 
 A held call returns a ticket. The `approval__wait` tool, with that `ticket`, keeps waiting and returns the call's result once it ran.
 
