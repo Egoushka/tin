@@ -1,0 +1,7 @@
+#!/bin/sh
+# Stands in for Android's `cmd app_function`: lists what a real phone listed, and pretends to run a call.
+here=$(dirname "$0")
+case "$2" in
+  list-app-functions) cat "$here/../../../core/tests/fixtures/list-2026-11-01.json" ;;
+  *) echo "$*" >> "$PRETEND_LOG"; echo '{"androidAppfunctionsReturnValue": ["pretend phone: alarm set"]}' ;;
+esac

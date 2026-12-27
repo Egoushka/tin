@@ -1,0 +1,22 @@
+[[allow]]                     # a read: runs at once
+package = "system"
+function = "battery"
+
+[[allow]]                     # an app function that changes something: held
+package = "com.urbandroid.sleep"
+function = "com.urbandroid.sleep.functions.AppFunctions#createAlarm"
+
+[[allow]]                     # a tap on the screen: held
+package = "system"
+function = "tap"
+
+[[allow]]                     # moves money: refused even though this line allows it
+package = "com.ftband.mono"
+function = "com.ftband.app.appfunctions.MobileTopUpFunctions#topUpPhone"
+
+[approvals]
+url = "http://127.0.0.1:7390"
+token_file = "DIR/token"
+key_file = "DIR/key"
+callback = "http://127.0.0.1:7382/approvals/"
+callback_listen = "127.0.0.1:7382"

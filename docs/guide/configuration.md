@@ -69,7 +69,7 @@ The verdicts `tin list` prints:
 
 ## Approvals
 
-The `[approvals]` table says where held calls go. Without it, every call that needs approval is refused.
+The `[approvals]` table says where held calls go. Without it, every call that needs approval is refused. [approve.py](../../examples/pretend-phone/approve.py) is a small server that asks in your terminal; the requests it answers are in the [reference](../reference.md#approve-calls-yourself).
 
 ```toml title="policy.toml"
 [approvals]

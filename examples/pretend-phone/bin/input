@@ -1,0 +1,3 @@
+#!/bin/sh
+# Stands in for Android's `input`: notes the tap instead of making it.
+echo "input $*" >> "$PRETEND_LOG"

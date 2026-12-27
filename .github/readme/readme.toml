@@ -1,6 +1,7 @@
-# README system (Egoushka/ci readme-kit): the banner, the promise line and the demo are drawn from this file.
+# README system (Egoushka/ci readme-kit): the welcome picture's text, the promise line and the demo come from this file.
 name = "tin"
-promise = "Lets AI agents use an Android phone or a Mac through MCP: apps' AppFunctions and App Intents and the device's own state become typed tools, nothing changes without a tap in the approvals app, and payments never run."
+promise = "Let an AI agent use your Android phone or Mac through typed tools, with every change waiting for your yes."
+welcome = "tin: a shelf of labelled tins, one phone job in each. Battery and network open freely, the alarm waits for your tap, and the money tin is welded shut."
 kind = "tool"
 tags = ["Rust", "MCP server", "Android 16+ / macOS"]
 # Lines of the real recording below (.github/readme/demo.txt).

@@ -1,0 +1,3 @@
+#!/bin/sh
+# Stands in for Android's `dumpsys battery`.
+printf 'Current Battery Service state:\n  USB powered: true\n  status: 2\n  health: 2\n  level: 81\n  scale: 100\n  temperature: 274\n'
